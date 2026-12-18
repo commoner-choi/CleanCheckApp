@@ -1,0 +1,91 @@
+package com.example.cleanchecknative.coverage
+
+import com.example.cleanchecknative.coverage.HandGeometry.distance
+
+/**
+ * 프레임마다 감지된 손을 사용자의 왼손/오른손에 짝짓는다(설계 5.2).
+ *
+ * 최근에 본 트랙이 있으면 직전 손목 위치와의 거리로 짝지어, 손을 교차해도 좌우가 바뀌지 않게 한다.
+ * 트랙을 trackReacquireMs보다 오래 놓쳤을 때만 MediaPipe 좌우 라벨을 쓴다.
+ * 한쪽 트랙만 최근일 때 혼자 보인 손은, 그 트랙 가까이(trackMaxJumpPalmWidths)에 있을 때만 같은 손으로 본다.
+ */
+class TrackAssigner(private val config: CoverageConfig) {
+
+    private class Track(var wrist: Point2, var lastSeenMs: Long)
+
+    private val tracks = mutableMapOf<HandSide, Track>()
+
+    /**
+     * 반환: 사용자 기준 손 → 입력 순번. 입력은 최대 2개만 쓴다.
+     * wrists, palmWidths, labels는 같은 순서의 손마다 손목 픽셀 좌표, 손바닥 폭(픽셀), MediaPipe 좌우 라벨이다.
+     */
+    fun assign(timestampMs: Long, wrists: List<Point2>, palmWidths: List<Float>, labels: List<String>): Map<HandSide, Int> {
+        val count = minOf(wrists.size, palmWidths.size, labels.size, 2)
+        val fresh = tracks.filterValues { timestampMs - it.lastSeenMs <= config.trackReacquireMs }
+        val assigned: Map<HandSide, Int> = when (count) {
+            0 -> emptyMap()
+            1 -> assignOne(wrists[0], palmWidths[0], labels[0], fresh)
+            else -> assignTwo(wrists, labels, fresh)
+        }
+        assigned.forEach { (side, index) ->
+            val track = tracks[side]
+            if (track == null) {
+                tracks[side] = Track(wrists[index], timestampMs)
+            } else {
+                track.wrist = wrists[index]
+                track.lastSeenMs = timestampMs
+            }
+        }
+        return assigned
+    }
+
+    private fun assignOne(wrist: Point2, palmWidth: Float, label: String, fresh: Map<HandSide, Track>): Map<HandSide, Int> {
+        if (fresh.size == 2) {
+            val nearest = fresh.minByOrNull { (_, track) -> distance(wrist, track.wrist) }!!.key
+            return mapOf(nearest to 0)
+        }
+        if (fresh.size == 1) {
+            // 다른 손은 trackReacquireMs 넘게 안 보였다. 가까우면 방금까지 보던 손이고,
+            // 멀면 가려졌던 다른 손이 돌아온 것일 수 있다. 무조건 붙이면 좌우가 뒤바뀐 채 이어진다.
+            val (side, track) = fresh.entries.first()
+            if (distance(wrist, track.wrist) <= config.trackMaxJumpPalmWidths * palmWidth) {
+                return mapOf(side to 0)
+            }
+        }
+        val side = sideFromLabel(label) ?: return emptyMap()
+        return mapOf(side to 0)
+    }
+
+    private fun assignTwo(wrists: List<Point2>, labels: List<String>, fresh: Map<HandSide, Track>): Map<HandSide, Int> {
+        val left = fresh[HandSide.LEFT]
+        val right = fresh[HandSide.RIGHT]
+        if (left != null && right != null) {
+            val keep = distance(wrists[0], left.wrist) + distance(wrists[1], right.wrist)
+            val swap = distance(wrists[0], right.wrist) + distance(wrists[1], left.wrist)
+            return if (keep <= swap) mapOf(HandSide.LEFT to 0, HandSide.RIGHT to 1)
+            else mapOf(HandSide.RIGHT to 0, HandSide.LEFT to 1)
+        }
+        if (fresh.size == 1) {
+            val (side, track) = fresh.entries.first()
+            val nearer = if (distance(wrists[0], track.wrist) <= distance(wrists[1], track.wrist)) 0 else 1
+            return mapOf(side to nearer, side.other to 1 - nearer)
+        }
+        val first = sideFromLabel(labels[0])
+        val second = sideFromLabel(labels[1])
+        if (first != null && second != null && first != second) {
+            return mapOf(first to 0, second to 1)
+        }
+        // 전면 카메라 이미지는 반전되지 않으므로 사용자의 오른손이 화면 왼쪽(x가 작은 쪽)에 보인다.
+        val rightIndex = if (wrists[0].x <= wrists[1].x) 0 else 1
+        return mapOf(HandSide.RIGHT to rightIndex, HandSide.LEFT to 1 - rightIndex)
+    }
+
+    private fun sideFromLabel(label: String): HandSide? {
+        val side = when (label) {
+            "Left" -> HandSide.LEFT
+            "Right" -> HandSide.RIGHT
+            else -> return null
+        }
+        return if (config.swapHandednessLabel) side.other else side
+    }
+}

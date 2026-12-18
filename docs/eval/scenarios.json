@@ -1,0 +1,14 @@
+[
+  {"id": "S00", "title": "오른손만 화면에 5초, 문지르지 않음 (좌우 라벨 확인 겸용)", "mustPaint": [], "mustNotPaint": ["Left-palm:*", "Left-back:*", "Right-palm:*", "Right-back:*"]},
+  {"id": "S01", "title": "WHO 6단계를 단계마다 양손을 번갈아 5초씩", "mustPaint": ["Left-palm:*", "Left-back:*", "Right-palm:*", "Right-back:*"], "mustNotPaint": []},
+  {"id": "S02", "title": "5단계(엄지)를 빼고 6단계. 엄지는 세워서 다른 손에 닿지 않게", "mustPaint": ["Left-palm:0,5-20", "Right-palm:0,5-20", "Left-back:0,5-20", "Right-back:0,5-20"], "mustNotPaint": ["Left-palm:3-4", "Right-palm:3-4", "Left-back:3-4", "Right-back:3-4"]},
+  {"id": "S03", "title": "손바닥끼리만 15초", "mustPaint": ["Left-palm:0,5,9,13,17", "Right-palm:0,5,9,13,17"], "mustNotPaint": ["Left-back:*", "Right-back:*"]},
+  {"id": "S04", "title": "왼손바닥으로 오른손 손등만 15초 (왼손이 카메라 쪽)", "mustPaint": ["Right-back:0,5,9,13,17"], "mustNotPaint": ["Right-palm:*", "Left-back:*"]},
+  {"id": "S05", "title": "손바닥을 맞대고 10초 가만히", "mustPaint": [], "mustNotPaint": ["Left-palm:*", "Left-back:*", "Right-palm:*", "Right-back:*"]},
+  {"id": "S06", "title": "한 손을 다른 손 위로 약 10cm 띄워 문지르듯 10초", "mustPaint": [], "mustNotPaint": ["Left-palm:*", "Left-back:*", "Right-palm:*", "Right-back:*"]},
+  {"id": "S07", "title": "손바닥끼리 0.3초쯤 한 번만 스치고, 손을 떼어 5초", "mustPaint": [], "mustNotPaint": ["Left-palm:*", "Left-back:*", "Right-palm:*", "Right-back:*"]},
+  {"id": "S08", "title": "손을 벌려 2초 보인 뒤, 팔을 교차해 S04와 같은 동작 15초", "mustPaint": ["Right-back:0,5,9,13,17"], "mustNotPaint": ["Right-palm:*", "Left-back:*"]},
+  {"id": "F01", "title": "자유롭게 씻기 1 (녹화본을 보고 정답을 직접 채운다)", "mustPaint": [], "mustNotPaint": []},
+  {"id": "F02", "title": "자유롭게 씻기 2 (녹화본을 보고 정답을 직접 채운다)", "mustPaint": [], "mustNotPaint": []},
+  {"id": "F03", "title": "자유롭게 씻기 3 (녹화본을 보고 정답을 직접 채운다)", "mustPaint": [], "mustNotPaint": []}
+]
