@@ -1,3 +1,4 @@
+// 2026-12-18 commoner-choi 수정: 판정 버전 열(judge_version) 추가 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.data.db
 
 import androidx.room.ColumnInfo
@@ -58,5 +59,9 @@ data class WashResultEntity(
     val metadataPath: String?,
 
         @ColumnInfo(name = "is_uploaded", defaultValue = "0")
-    val isUploaded: Boolean = false
+    val isUploaded: Boolean = false,
+
+    // 판정 버전: 1 = 예전 판정, 2 = coverage-engine 판정. 버전을 섞어 분석하지 않기 위해 남긴다.
+    @ColumnInfo(name = "judge_version", defaultValue = "1")
+    val judgeVersion: Int = 1
 )

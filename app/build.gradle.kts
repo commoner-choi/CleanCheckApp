@@ -1,3 +1,4 @@
+// 2026-12-18 commoner-choi 수정: 판정 엔진(coverage-engine) 의존, 평가용 빌드(eval), Room 스키마 내보내기와 마이그레이션 테스트 설정 추가 (Apache License 2.0 4(b) 변경 고지)
 import java.util.Properties
 import java.io.FileInputStream
 
@@ -28,6 +29,8 @@ android {
 
         // Make the server URL available in the app's BuildConfig
         buildConfigField("String", "SERVER_URL", "\"http://10.10.10.6:8000/\"")
+        // 평가용 빌드에서만 true: 관찰 기록(JSONL)과 영상을 평가 폴더에 남기고 DB에는 저장하지 않는다.
+        buildConfigField("boolean", "EVAL_MODE", "false")
     }
 
     aaptOptions {
@@ -38,6 +41,14 @@ android {
         getByName("release") {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        // 평가 녹화 전용. 앱 ID가 달라 병원 앱과 따로 설치되고 DB도 따로 쓴다.
+        create("eval") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".eval"
+            versionNameSuffix = "-eval"
+            buildConfigField("boolean", "EVAL_MODE", "true")
+            matchingFallbacks += listOf("debug")
         }
     }
     compileOptions {
@@ -55,6 +66,14 @@ android {
     composeOptions {
         kotlinCompilerExtensionVersion = "1.5.3"
     }
+    sourceSets {
+        // 마이그레이션 테스트가 내보낸 Room 스키마(버전별 JSON)를 읽을 수 있게 한다.
+        getByName("androidTest").assets.srcDir("$projectDir/schemas")
+    }
+}
+
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
 }
 
 dependencies {
@@ -101,11 +120,15 @@ dependencies {
     implementation("org.tensorflow:tensorflow-lite-select-tf-ops:2.16.1")
     implementation("com.google.mediapipe:tasks-vision:0.10.9")
 
+    // 부위 판정 엔진 (안드로이드에 의존하지 않는 JVM 모듈)
+    implementation(project(":coverage-engine"))
+
     // Database: Room
     val roomVersion = "2.6.1"
     implementation("androidx.room:room-runtime:$roomVersion")
     implementation("androidx.room:room-ktx:$roomVersion")
     ksp("androidx.room:room-compiler:$roomVersion")
+    androidTestImplementation("androidx.room:room-testing:$roomVersion")
 
     // Testing
     testImplementation("junit:junit:4.13.2")

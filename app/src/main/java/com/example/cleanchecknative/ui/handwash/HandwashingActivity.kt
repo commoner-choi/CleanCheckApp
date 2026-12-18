@@ -1,3 +1,4 @@
+// 2026-12-18 commoner-choi 수정: 평가용 빌드에서 영상을 평가 폴더에 녹화하고 스크린샷을 건너뜀 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.handwash
 
 import android.Manifest
@@ -51,6 +52,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.rememberAsyncImagePainter
 import android.util.Log
+import com.example.cleanchecknative.BuildConfig
 import com.example.cleanchecknative.data.db.UserEntity
 import com.example.cleanchecknative.ui.common.BitmapUtils
 import com.example.cleanchecknative.ui.recognize.RecognizeUserActivity
@@ -149,6 +151,7 @@ class HandwashingActivity : ComponentActivity() {
                         yoloClassId = yoloClassId,
                         isWashingStarted = isWashingStarted,
                         analysisFinished = analysisFinished,
+                        sessionId = viewModel.sessionId,
                         onSaveAndFinish = { videoPath, screenshotPath ->
                             viewModel.saveWashResult(applicationContext, videoPath, screenshotPath)
                             navigateToRecognize()
@@ -185,6 +188,7 @@ fun HandwashingScreen(
     yoloClassId: Int,
     isWashingStarted: Boolean,
     analysisFinished: Boolean,
+    sessionId: String?,
     onSaveAndFinish: (String?, String?) -> Unit
 ) {
     val context = LocalContext.current
@@ -198,18 +202,25 @@ fun HandwashingScreen(
 
     fun startRecording() {
         videoCapture?.let { vc ->
-            val name = "CleanCheck-VID-${System.currentTimeMillis()}"
-            val contentValues = ContentValues().apply {
-                put(MediaStore.Video.Media.DISPLAY_NAME, name)
-                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+            val pendingRecording = if (BuildConfig.EVAL_MODE) {
+                // 평가용 빌드: 관찰 기록과 같은 이름으로 평가 폴더에 둔다. 갤러리에는 남기지 않는다.
+                val fileName = "${sessionId ?: "session-${System.currentTimeMillis()}"}.mp4"
+                val fileOutput = FileOutputOptions.Builder(File(EvalStorage.dir(context), fileName)).build()
+                vc.output.prepareRecording(context, fileOutput)
+            } else {
+                val name = "CleanCheck-VID-${System.currentTimeMillis()}"
+                val contentValues = ContentValues().apply {
+                    put(MediaStore.Video.Media.DISPLAY_NAME, name)
+                    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                }
+                val mediaStoreOutput = MediaStoreOutputOptions.Builder(
+                    context.contentResolver,
+                    MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+                ).setContentValues(contentValues).build()
+                vc.output.prepareRecording(context, mediaStoreOutput)
             }
-            val mediaStoreOutput = MediaStoreOutputOptions.Builder(
-                context.contentResolver,
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-            ).setContentValues(contentValues).build()
 
-            recording = vc.output
-                .prepareRecording(context, mediaStoreOutput)
+            recording = pendingRecording
                 .apply { if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) withAudioEnabled() }
                 .start(ContextCompat.getMainExecutor(context)) { event ->
                     when (event) {
@@ -231,6 +242,11 @@ fun HandwashingScreen(
     LaunchedEffect(isFinalizing) {
         if (isFinalizing) {
             delay(2000)
+            if (BuildConfig.EVAL_MODE) {
+                // 평가용 빌드는 스크린샷을 남기지 않는다.
+                onSaveAndFinish(videoPath, null)
+                return@LaunchedEffect
+            }
             var screenshotPath: String? = null
             try {
                 val screenshot = BitmapUtils.captureWindow(activity.window)
