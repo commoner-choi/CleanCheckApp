@@ -2,7 +2,7 @@
 
 계획 문서: [`2026-12-18-rubbing-coverage.md`](2026-12-18-rubbing-coverage.md)
 
-이 브랜치(`feature/rubbing-coverage`)의 코드는 Android SDK가 없는 맥에서 작성했습니다. 판정 엔진(`coverage-engine`)의 테스트 66개와 앱의 안내 문구·무동작 판정 테스트 9개(`WashGuideTest`, `MovementDetectorTest`)는 이 맥에서 통과를 확인했습니다. 앱 빌드, DB 마이그레이션 테스트, 태블릿 확인은 아직 아무도 하지 않았습니다. 아래 순서대로 진행합니다.
+이 브랜치(`feature/rubbing-coverage`)의 코드는 Android SDK가 없는 맥에서 작성했습니다. 판정 엔진(`coverage-engine`)의 테스트 66개와 앱의 안내 문구·무동작 판정·프레임 처리 테스트 14개(`WashGuideTest`, `MovementDetectorTest`, `VideoFrameGateTest`)는 이 맥에서 통과를 확인했습니다. 앱 빌드, DB 마이그레이션 테스트, 태블릿 확인은 아직 아무도 하지 않았습니다. 아래 순서대로 진행합니다.
 
 변경은 `feature/rubbing-coverage` 브랜치에 커밋했고, 아직 push하지 않았습니다(7절).
 
@@ -12,7 +12,7 @@
 ./gradlew :coverage-engine:test :app:testDebugUnitTest :app:assembleDebug :app:assembleEval
 ```
 
-- 기대: `BUILD SUCCESSFUL`. `coverage-engine` 테스트 66개, 앱 단위 테스트 13개(`VideoFrameGateTest` 4개, `WashGuideTest` 5개, `MovementDetectorTest` 4개)가 통과합니다.
+- 기대: `BUILD SUCCESSFUL`. `coverage-engine` 테스트 66개, 앱 단위 테스트 14개(`VideoFrameGateTest` 5개, `WashGuideTest` 5개, `MovementDetectorTest` 4개)가 통과합니다.
 - 실패하면 오류 메시지를 그대로 알려 주세요. 앱 쪽 코드(`HandwashingViewModel.kt`, `HandwashingActivity.kt`, `FrameObservationMapper.kt`, `EvalSessionRecorder.kt`)는 컴파일해 보지 못했습니다.
 
 ## 2. DB 버전 4 스키마 만들기 (Task 7 Step 1)

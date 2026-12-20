@@ -1,10 +1,11 @@
-// 2026-12-18 commoner-choi 수정: 손 인식을 VIDEO 모드로 바꾸고 부위 판정을 coverage-engine으로 옮김, 평가용 빌드의 관찰 기록 추가, 안내 문구와 무동작 판정을 WashGuide·MovementDetector로 분리 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-18 commoner-choi 수정: 손 인식을 VIDEO 모드로 바꾸고 부위 판정을 coverage-engine으로 옮김, 평가용 빌드의 관찰 기록 추가, 안내 문구와 무동작 판정을 WashGuide·MovementDetector로 분리; 2026-12-20 손 인식·동작 분류 예외로 앱이 꺼지지 않게 함 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.handwash
 
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
 import android.os.SystemClock
+import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.*
@@ -95,6 +96,8 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
         onResult = { _, frame ->
             viewModelScope.launch(Dispatchers.Main) { onHandFrame(frame) }
         },
+        // 손 인식이 한 프레임에서 실패해도 앱을 끄지 않고 그 프레임만 건너뛴다. 그 프레임은 판정 엔진에 들어가지 않는다.
+        onError = { _, error -> Log.w(TAG, "손 인식 실패, 이 프레임은 건너뜀", error) },
     )
     private val userDao = AppDatabase.getDatabase(application).userDao()
     private val washResultDao = AppDatabase.getDatabase(application).washResultDao()
@@ -132,6 +135,7 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
     private val movementDetector = MovementDetector()
 
     companion object {
+        private const val TAG = "HandwashingViewModel"
         private const val TOTAL_TIME_SECONDS = 180
         private const val INITIAL_DETECTION_TIMEOUT_MS = 10000L
         private const val NO_ACTIVITY_TIMEOUT_MS = 2000L
@@ -237,7 +241,12 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
         cameraFrameTimestampMs = SystemClock.uptimeMillis()
         if (frameCounter % YOLO_INFERENCE_INTERVAL == 0) {
             yoloFrameTimestampMs = cameraFrameTimestampMs
-            detector.detect(bitmap)
+            // 동작 분류가 실패해도 손 인식은 이어 간다. 이전 분류 결과는 actionMaxAgeMs가 지나면 판정에 쓰이지 않는다.
+            try {
+                detector.detect(bitmap)
+            } catch (e: Exception) {
+                Log.w(TAG, "동작 분류 실패, 이 프레임은 건너뜀", e)
+            }
         }
         frameCounter++
 

@@ -29,6 +29,7 @@ class VideoFrameGateTest {
             clockMs = { 0L },
             detect = { frame, _ -> detected += frame; "result-$frame" },
             onResult = { frame, result -> delivered += frame to result },
+            onError = { _, error -> throw error },
         )
 
         assertTrue(gate.submit("f1"))
@@ -50,6 +51,7 @@ class VideoFrameGateTest {
             clockMs = { clock.removeFirst() },
             detect = { _, timestampMs -> timestamps += timestampMs },
             onResult = { _, _ -> },
+            onError = { _, error -> throw error },
         )
 
         repeat(4) { gate.submit(it) }
@@ -70,6 +72,7 @@ class VideoFrameGateTest {
             clockMs = { 0L },
             detect = { frame, _ -> if (frame == 1) error("detect failed") else frame },
             onResult = { _, _ -> },
+            onError = { _, error -> throw error },
         )
 
         gate.submit(1)
@@ -89,10 +92,32 @@ class VideoFrameGateTest {
             clockMs = { 0L },
             detect = { frame, _ -> frame },
             onResult = { _, _ -> },
+            onError = { _, error -> throw error },
         )
 
         assertFalse(gate.submit(1))
         accepting = true
         assertTrue(gate.submit(2))
+    }
+
+    @Test
+    fun `detect가 예외를 던지면 그 프레임만 건너뛰고 다음 프레임을 처리한다`() {
+        // 바로 실행하는 실행기라서, 예외가 작업 밖으로 새면 submit이 그 예외를 던진다.
+        // 실제 앱의 손 인식 스레드에서는 이 예외가 스레드 밖으로 새어 앱이 꺼진다.
+        val errors = mutableListOf<Pair<String, String?>>()
+        val delivered = mutableListOf<String>()
+        val gate = VideoFrameGate<String, String>(
+            executor = runNow,
+            clockMs = { 0L },
+            detect = { frame, _ -> if (frame == "bad") throw IllegalStateException("MediaPipe 오류") else "result-$frame" },
+            onResult = { _, result -> delivered += result },
+            onError = { frame, error -> errors += frame to error.message },
+        )
+
+        assertTrue(gate.submit("bad"))
+        assertTrue("예외가 난 뒤에도 다음 프레임을 받는다", gate.submit("good"))
+
+        assertEquals(listOf("bad" to "MediaPipe 오류"), errors)
+        assertEquals(listOf("result-good"), delivered)
     }
 }

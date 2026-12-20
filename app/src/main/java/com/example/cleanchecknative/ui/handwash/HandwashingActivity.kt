@@ -1,4 +1,4 @@
-// 2026-12-18 commoner-choi 수정: 평가용 빌드에서 영상을 평가 폴더에 녹화하고 스크린샷을 건너뜀 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-18 commoner-choi 수정: 평가용 빌드에서 영상을 평가 폴더에 녹화하고 스크린샷을 건너뜀; 2026-12-20 프레임 분석 예외로 앱이 꺼지지 않게 하고 카메라 프레임을 항상 닫음 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.handwash
 
 import android.Manifest
@@ -560,8 +560,15 @@ fun CameraViewWithRecording(
                     .build()
                     .also { analyzer ->
                         analyzer.setAnalyzer(Executors.newSingleThreadExecutor()) { imageProxy ->
-                            BitmapUtils.toBitmap(imageProxy)?.let { bitmap -> onBitmapReady(bitmap) }
-                            imageProxy.close()
+                            // 분석 스레드 밖으로 예외가 새면 앱이 꺼진다. 그 프레임만 건너뛰고,
+                            // 프레임은 반드시 닫아야 다음 프레임이 들어온다.
+                            try {
+                                BitmapUtils.toBitmap(imageProxy)?.let { bitmap -> onBitmapReady(bitmap) }
+                            } catch (e: Exception) {
+                                Log.w("HandwashingScreen", "카메라 프레임 분석 실패, 이 프레임은 건너뜀", e)
+                            } finally {
+                                imageProxy.close()
+                            }
                         }
                     }
 

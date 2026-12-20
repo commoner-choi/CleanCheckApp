@@ -11,12 +11,15 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - 한 번에 한 프레임만 처리한다. 처리 중에 들어온 프레임은 버린다.
  *   그래서 결과가 프레임 순서대로 나오고, 처리가 카메라보다 느려도 밀린 프레임이 쌓이지 않는다.
  * - 타임스탬프는 직전보다 커야 하므로, 시계 값이 같거나 작으면 직전 값 + 1을 쓴다.
+ * - detect가 예외를 던지면 그 프레임만 건너뛰고 onError로 알린다. 예외가 실행 스레드 밖으로 새면 안드로이드는 앱을 끈다.
+ *   onResult의 예외는 잡지 않는다. 결과를 받는 쪽의 버그이므로 숨기지 않는다.
  */
 class VideoFrameGate<F, R>(
     private val executor: Executor,
     private val clockMs: () -> Long,
     private val detect: (frame: F, timestampMs: Long) -> R,
     private val onResult: (frame: F, result: R) -> Unit,
+    private val onError: (frame: F, error: Exception) -> Unit,
 ) {
     private val inFlight = AtomicBoolean(false)
 
@@ -30,7 +33,13 @@ class VideoFrameGate<F, R>(
         try {
             executor.execute {
                 try {
-                    onResult(frame, detect(frame, timestampMs))
+                    val result = try {
+                        detect(frame, timestampMs)
+                    } catch (e: Exception) {
+                        onError(frame, e)
+                        return@execute
+                    }
+                    onResult(frame, result)
                 } finally {
                     inFlight.set(false)
                 }
