@@ -1,4 +1,4 @@
-// 2026-12-20 commoner-choi 수정: 동작 분류 모델을 NNAPI로 못 열면 CPU로 열고, 화면에 걸친 상자를 버리지 않고 자름 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-20 commoner-choi 수정: 동작 분류 모델을 NNAPI로 못 열면 CPU로 열고, 화면에 걸친 상자를 버리지 않고 자름, 남는 칸을 학습 때와 같은 회색으로 채움 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.yolo
 
 import android.content.Context
@@ -172,6 +172,9 @@ class Detector(
 
         val letterboxBitmap = Bitmap.createBitmap(dstWidth.toInt(), dstHeight.toInt(), Bitmap.Config.ARGB_8888)
         val canvas = android.graphics.Canvas(letterboxBitmap)
+        // 남는 칸은 YOLOv8(Ultralytics)이 학습·추론 때 쓰는 회색(114, 114, 114)으로 채운다. 예전에는 검은색이라
+        // 가로로 긴 카메라 프레임을 정사각형에 넣을 때 위아래에 학습 때와 다른 검은 띠가 생겼다. 효과는 기기에서 재 보지 않았다.
+        canvas.drawColor(android.graphics.Color.rgb(LETTERBOX_GRAY, LETTERBOX_GRAY, LETTERBOX_GRAY))
         canvas.drawBitmap(source, matrix, null)
         return letterboxBitmap
     }
@@ -280,6 +283,7 @@ class Detector(
 
     companion object {
         private const val TAG = "Detector"
+        private const val LETTERBOX_GRAY = 114
         private const val INPUT_MEAN = 0f
         private const val INPUT_STANDARD_DEVIATION = 255f
         private val INPUT_IMAGE_TYPE = DataType.FLOAT32
