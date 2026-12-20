@@ -1,4 +1,4 @@
-// 2026-12-20 commoner-choi 수정: 저장이 끝난 뒤 화면을 닫고, 기존 사용자의 얼굴 다시 찍기가 새 사용자를 만들지 않게 함 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-20 commoner-choi 수정: 저장이 끝난 뒤 화면을 닫고, 기존 사용자의 얼굴 다시 찍기가 새 사용자를 만들지 않게 함, 저장을 두 번 하지 않고, 저장하지 않고 나가면 방금 찍은 얼굴 사진을 지움 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.user
 
 import kotlinx.coroutines.launch
@@ -37,6 +37,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.rememberAsyncImagePainter
+import com.example.cleanchecknative.data.MediaCleaner
 import com.example.cleanchecknative.data.db.UserEntity
 import com.example.cleanchecknative.ui.register.RegistrationActivity
 import com.example.cleanchecknative.ui.theme.CleanCheckNativeTheme
@@ -51,6 +52,11 @@ class UserDetailsActivity : ComponentActivity() {
         const val EXTRA_EMBEDDING = "extra_embedding"
         const val EXTRA_USER_ID = "extra_user_id"
     }
+
+    // 저장 버튼을 두 번 눌러도 한 번만 저장한다(새 사용자가 둘 생기지 않게).
+    private var saving = false
+    // 방금 찍은 얼굴 사진(EXTRA_IMAGE_PATH)을 사용자에 저장했는지. 저장하지 않고 나가면 그 사진을 지운다.
+    private var photoSaved = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,8 +84,11 @@ class UserDetailsActivity : ComponentActivity() {
                     imagePath = imagePath ?: user?.photoPath,
                     onSave = { name, age, gender ->
                         // 저장이 끝난 뒤에 알리고 화면을 닫는다.
-                        lifecycleScope.launch {
+                        if (!saving) lifecycleScope.launch {
+                            saving = true
                             val saved = viewModel.saveOrUpdateUser(userId, name, age, gender, imagePath, embedding)
+                            saving = false
+                            if (saved) photoSaved = true
                             val message = when {
                                 !saved -> "저장하지 못했습니다. 다시 시도해 주세요."
                                 userId == null -> "사용자가 등록되었습니다."
@@ -101,6 +110,16 @@ class UserDetailsActivity : ComponentActivity() {
                     }
                 )
             }
+        }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // 화면을 닫는데(회전 등으로 다시 만드는 게 아니라) 방금 찍은 사진을 저장하지 않았으면, 어디에도 쓰이지 않으니 지운다.
+        // 예전에는 캐시 폴더라 시스템이 지웠지만, 이제 앱 파일 폴더에 두므로 직접 지워야 한다.
+        val newPhotoPath = intent.getStringExtra(EXTRA_IMAGE_PATH)
+        if (isFinishing && !photoSaved && newPhotoPath != null) {
+            MediaCleaner.deleteOwnedFile(applicationContext, newPhotoPath)
         }
     }
 

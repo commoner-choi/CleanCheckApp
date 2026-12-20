@@ -1,4 +1,4 @@
-// 2026-12-20 commoner-choi 수정: 얼굴 사진을 캐시가 아닌 앱 파일 폴더에 저장, 얼굴 등록에 인식과 같은 기준을 쓰고 안내를 보여 주며, 특징값 계산을 메인 스레드 밖으로 옮김 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-20 commoner-choi 수정: 얼굴 사진을 캐시가 아닌 앱 파일 폴더에 저장, 얼굴 등록에 인식과 같은 기준을 쓰고 안내를 보여 주며, 특징값 계산을 메인 스레드 밖으로 옮김, 쓰지 않은 얼굴 모델은 닫으려고 만들지 않음 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.register
 
 import android.app.Application
@@ -29,9 +29,8 @@ class RegistrationViewModel(application: Application) : AndroidViewModel(applica
     private val _hint = MutableStateFlow<String?>(null)
     val hint = _hint.asStateFlow()
 
-    private val faceNet: FaceNet by lazy {
-        FaceNet(getApplication())
-    }
+    private val faceNetLazy = lazy { FaceNet(getApplication()) }
+    private val faceNet: FaceNet by faceNetLazy
     // 얼굴 특징값 계산과 사진 저장은 메인 스레드 밖의 이 스레드에서 한다. 모델도 같은 스레드에서 닫는다.
     private val faceNetExecutor = Executors.newSingleThreadExecutor()
     private val faceNetDispatcher = faceNetExecutor.asCoroutineDispatcher()
@@ -92,7 +91,8 @@ class RegistrationViewModel(application: Application) : AndroidViewModel(applica
 
     override fun onCleared() {
         super.onCleared()
-        faceNetExecutor.execute { faceNet.close() }
+        // 얼굴을 찍기 전에 나가면 모델을 만든 적이 없으니, 닫으려고 새로 만들지 않는다.
+        if (faceNetLazy.isInitialized()) faceNetExecutor.execute { faceNet.close() }
         faceNetExecutor.shutdown()
     }
 }

@@ -1,4 +1,4 @@
-// 2026-12-18 commoner-choi 수정: 손 인식을 VIDEO 모드로 바꾸고 프레임을 순서대로 하나씩 넣도록 변경; 2026-12-20 손 인식 모델을 GPU로 못 열면 CPU로 열고, 불러왔는지 확인하는 isLoaded 추가 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-18 commoner-choi 수정: 손 인식을 VIDEO 모드로 바꾸고 프레임을 순서대로 하나씩 넣도록 변경; 2026-12-20 손 인식 모델을 GPU로 못 열면 CPU로 열고, 불러왔는지 확인하는 isLoaded 추가; 2026-12-20 모델 불러오기가 겹치지 않게 잠금 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.handwash
 
 import android.content.Context
@@ -11,6 +11,8 @@ import com.google.mediapipe.tasks.core.Delegate
 import com.google.mediapipe.tasks.vision.core.RunningMode
 import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 object ModelLoader {
@@ -24,6 +26,9 @@ object ModelLoader {
 
     private const val TAG = "ModelLoader"
 
+    // 로딩 화면이 다시 만들어져 loadModels가 겹쳐 불려도 모델을 두 번 만들지 않게 한다.
+    private val loadLock = Mutex()
+
     /** 손씻기 화면을 열 수 있는지(손 인식 모델을 불러왔는지). 프로세스가 다시 시작되면 false다. */
     val isLoaded: Boolean get() = modelsLoaded && handLandmarker != null
 
@@ -31,8 +36,8 @@ object ModelLoader {
      * 손 인식 모델과 동작 분류 모델을 불러온다. 손 인식 모델을 열지 못하면 예외를 던진다(손씻기를 할 수 없다).
      * 동작 분류 모델은 열지 못해도 예외를 던지지 않는다. getDetector().isReady로 확인한다.
      */
-    suspend fun loadModels(context: Context, detectorListener: Detector.DetectorListener) {
-        if (modelsLoaded) return
+    suspend fun loadModels(context: Context, detectorListener: Detector.DetectorListener): Unit = loadLock.withLock {
+        if (modelsLoaded) return@withLock
         withContext(Dispatchers.IO) {
             // Load Hand Landmarker
             if (handLandmarker == null) {

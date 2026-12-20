@@ -1,4 +1,4 @@
-// 2026-12-18 commoner-choi 수정: 평가용 빌드에서 영상을 평가 폴더에 녹화하고 스크린샷을 건너뜀; 2026-12-20 프레임 분석 예외로 앱이 꺼지지 않게 하고 카메라 프레임을 항상 닫음; 2026-12-20 끝난 이유를 저장 중에도 보여 주고 저장이 끝난 뒤 화면을 닫음; 2026-12-20 손씻기 흐름 동안 화면이 꺼지지 않게 함, 녹화가 중간에 끝나도 손씻기를 이어 가고 영상 없이 저장, 모델이 없으면 로딩 화면으로 보냄, 마이크 권한 없이도 손씻기를 시작함, 빈 칸에 안내 중인 WHO 단계 그림을 보여 줌 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-18 commoner-choi 수정: 평가용 빌드에서 영상을 평가 폴더에 녹화하고 스크린샷을 건너뜀; 2026-12-20 프레임 분석 예외로 앱이 꺼지지 않게 하고 카메라 프레임을 항상 닫음; 2026-12-20 끝난 이유를 저장 중에도 보여 주고 저장이 끝난 뒤 화면을 닫음; 2026-12-20 손씻기 흐름 동안 화면이 꺼지지 않게 함, 녹화가 중간에 끝나도 손씻기를 이어 가고 영상 없이 저장, 모델이 없으면 로딩 화면으로 보냄, 마이크 권한 없이도 손씻기를 시작함, 빈 칸에 안내 중인 WHO 단계 그림을 보여 줌; 2026-12-20 녹화 오류여도 저장된 영상을 기록에 연결하고, 권한 창에 답한 뒤에 손씻기 화면을 엶 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.handwash
 
 import android.view.WindowManager
@@ -108,10 +108,18 @@ class HandwashingActivity : ComponentActivity() {
                     ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                 }
                 var hasPermissions by remember { mutableStateOf(cameraGranted()) }
+                // 권한 창이 떠 있는 동안에는 손씻기 화면을 열지 않는다. 열면 두 손을 기다리는 10초가 창 뒤에서 흘러,
+                // 마이크 권한에 답하는 사이 처음 화면으로 돌아갈 수 있었다.
+                var permissionsAsked by remember {
+                    mutableStateOf(permissionsToRequest.all {
+                        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
+                    })
+                }
                 val permissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestMultiplePermissions()
                 ) { _ ->
                     hasPermissions = cameraGranted()
+                    permissionsAsked = true
                 }
 
                 LaunchedEffect(Unit) {
@@ -123,7 +131,10 @@ class HandwashingActivity : ComponentActivity() {
                     }
                 }
 
-                if (hasPermissions) {
+                if (!permissionsAsked) {
+                    // 권한 창에 답할 때까지 빈 화면
+                    Box(modifier = Modifier.fillMaxSize())
+                } else if (hasPermissions) {
                     LaunchedEffect(Unit) {
                         viewModel.startInitialDetection()
                     }
@@ -253,11 +264,16 @@ fun HandwashingScreen(
                         is VideoRecordEvent.Finalize -> {
                             // 예전에는 이 이벤트가 오면 언제든 저장하고 화면을 닫았다. 저장 공간 부족이나 카메라 끊김으로
                             // 녹화가 손씻기 중간에 끝나면 손씻기도 거기서 끝났다. 이제는 녹화만 끝난 것으로 본다.
+                            // 저장 공간 부족, 카메라 끊김, 크기·시간 제한 오류는 오류가 있어도 그때까지의 영상을 저장한다.
+                            // 그 주소를 기록에 연결해야 기록을 지울 때 영상도 지울 수 있다(연결하지 않으면 갤러리에 남는다).
+                            val savedUri = event.outputResults.outputUri
+                            if (savedUri != android.net.Uri.EMPTY) {
+                                videoPath = savedUri.toString()
+                            }
                             if (!event.hasError()) {
-                                videoPath = event.outputResults.outputUri.toString()
                                 Toast.makeText(context, "녹화가 저장되었습니다.", Toast.LENGTH_SHORT).show()
                             } else {
-                                Log.w("HandwashingScreen", "녹화 오류(${event.error}), 영상 없이 계속함", event.cause)
+                                Log.w("HandwashingScreen", "녹화 오류(${event.error}), 저장된 영상: ${videoPath ?: "없음"}", event.cause)
                             }
                             recording = null
                             recordingEnded = true

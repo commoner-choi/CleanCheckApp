@@ -1,4 +1,4 @@
-// 2026-12-20 commoner-choi 수정: 손씻기 흐름 동안 화면이 꺼지지 않게 함, 얼굴 검출 결과를 분석 스레드에서 처리하고, 알아볼 만한 얼굴일 때만 프레임을 변환함 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-20 commoner-choi 수정: 손씻기 흐름 동안 화면이 꺼지지 않게 함, 얼굴 검출 결과를 분석 스레드에서 처리하고, 알아볼 만한 얼굴일 때만 프레임을 변환함, 실행기가 닫힌 뒤 온 검출 결과도 프레임을 닫음 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.recognize
 
 import android.view.WindowManager
@@ -175,13 +175,14 @@ private fun CameraView(
 
     val faceDetector = remember { FaceDetection.getClient(highAccuracyOpts) }
     val executor = remember { Executors.newSingleThreadExecutor() }
-    // 얼굴 검출 결과는 분석 스레드에서 처리한다. 화면을 떠나 실행기가 닫힌 뒤 늦게 온 결과는 버린다.
+    // 얼굴 검출 결과는 분석 스레드에서 처리한다. 화면을 떠나 실행기가 닫힌 뒤 늦게 온 결과는 그 자리에서 처리한다.
+    // 버리면 imageProxy.close()도 빠져, 다시 카메라를 붙일 때 이전 분석기가 프레임을 돌려받지 못한다.
     val listenerExecutor = remember {
         Executor { task ->
             try {
                 executor.execute(task)
             } catch (e: RejectedExecutionException) {
-                // 화면을 떠난 뒤의 결과
+                task.run()
             }
         }
     }

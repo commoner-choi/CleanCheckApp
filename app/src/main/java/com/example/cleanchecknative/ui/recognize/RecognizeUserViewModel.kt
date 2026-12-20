@@ -1,4 +1,4 @@
-// 2026-12-20 commoner-choi 수정: 얼굴 특징값 계산을 메인 스레드 밖으로 옮기고, 얼굴 검사 기준을 등록 화면과 함께 쓰는 FaceQuality로 옮김 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-20 commoner-choi 수정: 얼굴 특징값 계산을 메인 스레드 밖으로 옮기고, 얼굴 검사 기준을 등록 화면과 함께 쓰는 FaceQuality로 옮김, 확인 창이 떠 있는 동안 늦게 온 프레임은 무시함 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.recognize
 
 import android.app.Application
@@ -59,7 +59,8 @@ class RecognizeUserViewModel(application: Application) : AndroidViewModel(applic
      * 문제가 없을 때만 face와 bitmap이 있다.
      */
     fun processFrame(issue: FaceIssue?, face: FaceBox?, bitmap: Bitmap?) {
-        if (_uiState.value is RecognitionState.Success) return
+        // 확인 창이 떠 있는 동안(Found)에는 카메라를 떼어 내므로, 그 뒤 늦게 온 프레임은 무시한다.
+        if (_uiState.value is RecognitionState.Success || _uiState.value is RecognitionState.Found) return
 
         if (issue != null) {
             resetTracking()
