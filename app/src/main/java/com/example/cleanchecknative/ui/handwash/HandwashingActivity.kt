@@ -1,6 +1,7 @@
-// 2026-12-18 commoner-choi 수정: 평가용 빌드에서 영상을 평가 폴더에 녹화하고 스크린샷을 건너뜀; 2026-12-20 프레임 분석 예외로 앱이 꺼지지 않게 하고 카메라 프레임을 항상 닫음; 2026-12-20 끝난 이유를 저장 중에도 보여 주고 저장이 끝난 뒤 화면을 닫음 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-18 commoner-choi 수정: 평가용 빌드에서 영상을 평가 폴더에 녹화하고 스크린샷을 건너뜀; 2026-12-20 프레임 분석 예외로 앱이 꺼지지 않게 하고 카메라 프레임을 항상 닫음; 2026-12-20 끝난 이유를 저장 중에도 보여 주고 저장이 끝난 뒤 화면을 닫음; 2026-12-20 손씻기 흐름 동안 화면이 꺼지지 않게 함, 녹화가 중간에 끝나도 손씻기를 이어 가고 영상 없이 저장 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.handwash
 
+import android.view.WindowManager
 import android.Manifest
 import android.app.Activity
 import android.content.ContentValues
@@ -71,6 +72,8 @@ class HandwashingActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 손을 씻는 동안에는 화면을 만지지 않으므로, 화면이 꺼지지 않게 한다(꺼지면 카메라가 멈춰 손씻기가 끊긴다).
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val insetsController = WindowInsetsControllerCompat(window, window.decorView)
@@ -179,6 +182,9 @@ class HandwashingActivity : ComponentActivity() {
     }
 }
 
+/** 녹화를 멈춘 뒤 종료 이벤트를 기다리는 최대 시간. 넘으면 영상 없이 저장한다. */
+private const val RECORDING_FINALIZE_TIMEOUT_MS = 5000L
+
 @Composable
 fun HandwashingScreen(
     user: UserEntity?,
@@ -200,11 +206,13 @@ fun HandwashingScreen(
     var recording: Recording? by remember { mutableStateOf(null) }
     var isFinalizing by remember { mutableStateOf(false) }
     var videoPath by remember { mutableStateOf<String?>(null) }
+    // 녹화가 끝났는지(정상 종료든 오류든). 녹화가 손씻기보다 먼저 끝나도 손씻기는 계속하고, 영상 없이 저장한다.
+    var recordingEnded by remember { mutableStateOf(false) }
 
     // 끝난 뒤에도 끝난 이유(feedbackMessage)를 지우지 않고 저장 중이라는 말을 덧붙인다.
     val displayMessage = if (analysisFinished) "$feedbackMessage\n저장 중입니다..." else feedbackMessage
 
-    fun startRecording() {
+    fun startRecordingOrThrow() {
         videoCapture?.let { vc ->
             val pendingRecording = if (BuildConfig.EVAL_MODE) {
                 // 평가용 빌드: 관찰 기록과 같은 이름으로 평가 폴더에 둔다. 갤러리에는 남기지 않는다.
@@ -232,14 +240,30 @@ fun HandwashingScreen(
                             // Recording started
                         }
                         is VideoRecordEvent.Finalize -> {
+                            // 예전에는 이 이벤트가 오면 언제든 저장하고 화면을 닫았다. 저장 공간 부족이나 카메라 끊김으로
+                            // 녹화가 손씻기 중간에 끝나면 손씻기도 거기서 끝났다. 이제는 녹화만 끝난 것으로 본다.
                             if (!event.hasError()) {
                                 videoPath = event.outputResults.outputUri.toString()
                                 Toast.makeText(context, "녹화가 저장되었습니다.", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Log.w("HandwashingScreen", "녹화 오류(${event.error}), 영상 없이 계속함", event.cause)
                             }
-                            isFinalizing = true
+                            recording = null
+                            recordingEnded = true
                         }
                     }
                 }
+        }
+    }
+
+    fun startRecording() {
+        try {
+            startRecordingOrThrow()
+        } catch (e: Exception) {
+            // 녹화를 시작하지 못해도 손씻기는 계속한다. 결과는 영상 없이 저장한다.
+            Log.w("HandwashingScreen", "녹화 시작 실패, 영상 없이 계속함", e)
+            recording = null
+            recordingEnded = true
         }
     }
 
@@ -267,15 +291,24 @@ fun HandwashingScreen(
     }
 
     LaunchedEffect(videoCapture, isWashingStarted) {
-        if (videoCapture != null && isWashingStarted && recording == null) {
+        // 녹화가 한 번 끝났으면(오류 포함) 다시 시작하지 않는다. 저장되는 영상은 하나다.
+        if (videoCapture != null && isWashingStarted && recording == null && !recordingEnded) {
             startRecording()
         }
     }
 
-    LaunchedEffect(analysisFinished) {
-        if (analysisFinished && recording != null && !isFinalizing) {
-            recording?.stop()
+    // 손씻기가 끝나면 녹화를 멈추고, 녹화가 끝나면(또는 녹화가 없었으면) 저장으로 넘어간다.
+    // 녹화 종료 이벤트가 오지 않아도 저장은 하도록 RECORDING_FINALIZE_TIMEOUT_MS만 기다린다.
+    LaunchedEffect(analysisFinished, recordingEnded) {
+        if (!analysisFinished || isFinalizing) return@LaunchedEffect
+        val active = recording
+        if (active == null || recordingEnded) {
+            isFinalizing = true
+            return@LaunchedEffect
         }
+        active.stop()
+        delay(RECORDING_FINALIZE_TIMEOUT_MS)
+        isFinalizing = true
     }
 
     DisposableEffect(Unit) {

@@ -1,7 +1,7 @@
+// 2026-12-20 commoner-choi 수정: 기기 설정과 상관없이 밝은 테마를 씀 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.theme
 
 import android.app.Activity
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -40,9 +40,13 @@ private val LightColorScheme = lightColorScheme(
     onPrimaryContainer = OnBlueContainer
 )
 
+/**
+ * 병원 태블릿(키오스크)에서는 늘 밝은 테마를 쓴다. 화면 곳곳의 글자색이 밝은 바탕을 전제로 정해져 있어
+ * (예: 안내 문구 Color.Black), 기기가 어두운 모드면 안내 문구가 거의 보이지 않았다.
+ */
 @Composable
 fun CleanCheckNativeTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    darkTheme: Boolean = false,
     content: @Composable () -> Unit
 ) {
     val colorScheme = if (darkTheme) DarkColorScheme else LightColorScheme

@@ -1,5 +1,7 @@
+// 2026-12-20 commoner-choi 수정: 손씻기 흐름 동안 화면이 꺼지지 않게 함 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.recognize
 
+import android.view.WindowManager
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.os.Bundle
@@ -54,6 +56,8 @@ class RecognizeUserActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 손을 씻는 동안에는 화면을 만지지 않으므로, 화면이 꺼지지 않게 한다(꺼지면 카메라가 멈춰 손씻기가 끊긴다).
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val insetsController = WindowInsetsControllerCompat(window, window.decorView)
