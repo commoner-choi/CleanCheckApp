@@ -1,4 +1,4 @@
-// 2026-12-18 commoner-choi 수정: 평가용 빌드에서 영상을 평가 폴더에 녹화하고 스크린샷을 건너뜀; 2026-12-20 프레임 분석 예외로 앱이 꺼지지 않게 하고 카메라 프레임을 항상 닫음; 2026-12-20 끝난 이유를 저장 중에도 보여 주고 저장이 끝난 뒤 화면을 닫음; 2026-12-20 손씻기 흐름 동안 화면이 꺼지지 않게 함, 녹화가 중간에 끝나도 손씻기를 이어 가고 영상 없이 저장, 모델이 없으면 로딩 화면으로 보냄, 마이크 권한 없이도 손씻기를 시작함 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-18 commoner-choi 수정: 평가용 빌드에서 영상을 평가 폴더에 녹화하고 스크린샷을 건너뜀; 2026-12-20 프레임 분석 예외로 앱이 꺼지지 않게 하고 카메라 프레임을 항상 닫음; 2026-12-20 끝난 이유를 저장 중에도 보여 주고 저장이 끝난 뒤 화면을 닫음; 2026-12-20 손씻기 흐름 동안 화면이 꺼지지 않게 함, 녹화가 중간에 끝나도 손씻기를 이어 가고 영상 없이 저장, 모델이 없으면 로딩 화면으로 보냄, 마이크 권한 없이도 손씻기를 시작함, 빈 칸에 안내 중인 WHO 단계 그림을 보여 줌 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.handwash
 
 import android.view.WindowManager
@@ -137,7 +137,7 @@ class HandwashingActivity : ComponentActivity() {
                     val backProgress by viewModel.backProgress.collectAsState()
                     val feedbackMessage by viewModel.feedbackMessage.collectAsState()
                     val cleansedState by viewModel.cleansedState.collectAsState()
-                    val yoloClassId by viewModel.yoloDetectedClassId.collectAsState()
+                    val guidedStep by viewModel.guidedStep.collectAsState()
                     val isWashingStarted by viewModel.isWashingStarted.collectAsState()
                     val initialHandNotDetected by viewModel.initialHandNotDetected.collectAsState()
                     val analysisFinished by viewModel.analysisFinished.collectAsState()
@@ -164,7 +164,7 @@ class HandwashingActivity : ComponentActivity() {
                         totalProgress = totalProgress,
                         feedbackMessage = feedbackMessage,
                         cleansedState = cleansedState,
-                        yoloClassId = yoloClassId,
+                        guidedStep = guidedStep,
                         isWashingStarted = isWashingStarted,
                         analysisFinished = analysisFinished,
                         sessionId = viewModel.sessionId,
@@ -205,7 +205,7 @@ fun HandwashingScreen(
     totalProgress: Float,
     feedbackMessage: String,
     cleansedState: Map<String, Map<String, List<Boolean>>> ,
-    yoloClassId: Int,
+    guidedStep: Int?,
     isWashingStarted: Boolean,
     analysisFinished: Boolean,
     sessionId: String?,
@@ -549,7 +549,7 @@ fun HandwashingScreen(
                         .fillMaxHeight()
                 ) {
                     GaugeBox(
-                        yoloClassId = yoloClassId,
+                        guidedStep = guidedStep,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -718,20 +718,45 @@ fun ProgressTimeCard(
     }
 }
 
+/**
+ * 예전에는 비어 있던 칸(동작 분류 이름을 보여 주던 글자를 뺀 자리). 안내 문구가 단계 안내일 때
+ * 그 WHO 단계의 그림(assets/steps/1step~6step.png, STEP_GUIDES와 같은 순서)과 이름을 보여 준다.
+ * 대기·시작·종료 예고·자세 안내 중에는 비워 둔다.
+ */
 @Composable
 fun GaugeBox(
-    yoloClassId: Int,
+    guidedStep: Int?,
     modifier: Modifier = Modifier
 ) {
     Card(
         modifier = modifier,
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center
-        ) {
-            // Text removed as per user request
+        val step = guidedStep?.takeIf { it in WashGuide.STEP_GUIDES.indices }
+        if (step != null) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Image(
+                    painter = rememberAsyncImagePainter("file:///android_asset/steps/${step + 1}step.png"),
+                    contentDescription = WashGuide.STEP_GUIDES[step].name,
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "${step + 1}/${WashGuide.STEP_GUIDES.size} ${WashGuide.STEP_GUIDES[step].name}",
+                    fontSize = 28.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.DarkGray
+                )
+            }
         }
     }
 }

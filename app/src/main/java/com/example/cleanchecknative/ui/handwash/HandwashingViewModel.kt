@@ -1,4 +1,4 @@
-// 2026-12-18 commoner-choi 수정: 손 인식을 VIDEO 모드로 바꾸고 부위 판정을 coverage-engine으로 옮김, 평가용 빌드의 관찰 기록 추가, 안내 문구와 무동작 판정을 WashGuide·MovementDetector로 분리; 2026-12-20 손 인식·동작 분류 예외로 앱이 꺼지지 않게 함; 2026-12-20 두 손이 보여야 시작하고 손이 없거나 멈추면 알린 뒤 끝냄, 자세 안내, 저장이 끝난 뒤 화면 닫기, 동작 분류를 전용 스레드로 옮겨 손 인식 프레임을 줄이지 않게 함 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-18 commoner-choi 수정: 손 인식을 VIDEO 모드로 바꾸고 부위 판정을 coverage-engine으로 옮김, 평가용 빌드의 관찰 기록 추가, 안내 문구와 무동작 판정을 WashGuide·MovementDetector로 분리; 2026-12-20 손 인식·동작 분류 예외로 앱이 꺼지지 않게 함; 2026-12-20 두 손이 보여야 시작하고 손이 없거나 멈추면 알린 뒤 끝냄, 자세 안내, 저장이 끝난 뒤 화면 닫기, 동작 분류를 전용 스레드로 옮겨 손 인식 프레임을 줄이지 않게 함, 안내 중인 단계 번호를 화면에 알림 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.handwash
 
 import android.app.Application
@@ -54,6 +54,8 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
     val palmProgress = MutableStateFlow(0f)
     val backProgress = MutableStateFlow(0f)
     val feedbackMessage = MutableStateFlow(WashGuide.WAITING_MESSAGE)
+    // 안내 문구가 단계 안내일 때 그 단계 번호(0~5). 화면 오른쪽에 그 단계의 그림을 보여 준다.
+    val guidedStep = MutableStateFlow<Int?>(null)
     val cleansedState = MutableStateFlow<Map<String, Map<String, List<Boolean>>>>(emptyMap())
     val activeScenario = MutableStateFlow(0)
     private val _user = MutableStateFlow<UserEntity?>(null)
@@ -180,6 +182,7 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
         if (_analysisFinished.value) return
         endReason = reason
         feedbackMessage.value = reason.message
+        guidedStep.value = null
         _analysisFinished.value = true
         closeEvalRecorder()
         mainWashingJob?.cancel()
@@ -245,6 +248,7 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
         palmProgress.value = 0f
         backProgress.value = 0f
         feedbackMessage.value = WashGuide.WAITING_MESSAGE
+        guidedStep.value = null
         washStartFrameMs = null
         activeScenario.value = 0
         _yoloDetectedClassId.value = -1
@@ -349,13 +353,15 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
         backProgress.value = cleansed.count { it.surface == Surface.BACK }.toFloat() / pointsPerSurface
         totalProgress.value = cleansed.size.toFloat() / Regions.ALL.size
 
-        feedbackMessage.value = WashGuide.message(
+        val guide = WashGuide.guide(
             msSinceStart = washStartFrameMs?.let { timestampMs - it },
             cleansed = cleansed,
             performedSteps = snapshot.performedSteps,
             hint = postureHint.update(timestampMs, snapshot.issue),
             endInMs = washSession.msUntilIdleEnd(timestampMs),
         )
+        feedbackMessage.value = guide.message
+        guidedStep.value = guide.step
     }
 
     override fun onCleared() {

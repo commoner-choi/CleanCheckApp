@@ -66,4 +66,20 @@ class WashGuideTest {
     fun `시작 전에 한 손만 보이면 두 손을 보여 달라고 한다`() {
         assertEquals("두 손이 모두 화면에 보이게 해 주세요", WashGuide.message(null, emptySet(), emptySet(), RubIssue.ONE_HAND))
     }
+
+    @Test
+    fun `단계를 안내할 때만 그 단계 번호를 함께 알려 준다`() {
+        // 화면 오른쪽에 이 단계의 그림을 보여 준다. 단계가 아닌 문구(대기, 시작, 종료 예고, 자세)에는 그림이 없다.
+        assertEquals(null, WashGuide.guide(null, emptySet(), emptySet()).step)
+        assertEquals(null, WashGuide.guide(1000, emptySet(), emptySet()).step)
+        assertEquals(null, WashGuide.guide(5000, emptySet(), emptySet(), RubIssue.NOT_TOUCHING).step)
+        assertEquals(null, WashGuide.guide(5000, emptySet(), emptySet(), endInMs = 2000).step)
+
+        val tipsAndThumbs = WhoSteps.THUMB + WhoSteps.TIPS
+        val cleansed = Regions.of(LEFT, BACK, 0..20) + Regions.of(RIGHT, BACK, 0..20) +
+            Regions.of(LEFT, PALM, tipsAndThumbs) + Regions.of(RIGHT, PALM, tipsAndThumbs)
+        val guide = WashGuide.guide(5000, cleansed, setOf(0))
+        assertEquals(2, guide.step)
+        assertEquals(WashGuide.STEP_GUIDES[2].recommendationText, guide.message)
+    }
 }

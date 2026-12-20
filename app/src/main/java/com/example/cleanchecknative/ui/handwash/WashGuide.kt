@@ -36,15 +36,22 @@ object WashGuide {
      * @param hint 한동안 이어진 '칠할 수 없는 자세'(PostureHint가 거른 값). 있으면 단계 안내 대신 자세를 고쳐 준다.
      * @param endInMs 손이 끊기거나 움직임이 없어 끝나기까지 남은 시간(WashSession.msUntilIdleEnd). 있으면 무엇보다 먼저 알린다.
      */
-    fun message(msSinceStart: Long?, cleansed: Set<Region>, performedSteps: Set<Int>, hint: RubIssue? = null, endInMs: Long? = null): String = when {
-        msSinceStart == null -> if (hint == RubIssue.ONE_HAND) ONE_HAND_MESSAGE else WAITING_MESSAGE
-        msSinceStart < START_MESSAGE_MS -> START_MESSAGE
-        endInMs != null -> "계속하려면 손을 움직여 주세요 (${secondsLeft(endInMs)}초 뒤 종료)"
-        hint == RubIssue.NO_HANDS -> WAITING_MESSAGE
-        hint == RubIssue.ONE_HAND -> ONE_HAND_MESSAGE
-        hint == RubIssue.NOT_TOUCHING -> NOT_TOUCHING_MESSAGE
-        else -> STEP_GUIDES[WhoSteps.weakestStep(cleansed, performedSteps)].recommendationText
+    fun message(msSinceStart: Long?, cleansed: Set<Region>, performedSteps: Set<Int>, hint: RubIssue? = null, endInMs: Long? = null): String =
+        guide(msSinceStart, cleansed, performedSteps, hint, endInMs).message
+
+    /** message와 같은 규칙. 단계를 안내할 때는 그 단계 번호(0~5, STEP_GUIDES 순서)도 돌려준다. 화면이 단계 그림을 보여 주는 데 쓴다. */
+    fun guide(msSinceStart: Long?, cleansed: Set<Region>, performedSteps: Set<Int>, hint: RubIssue? = null, endInMs: Long? = null): Guide = when {
+        msSinceStart == null -> Guide(if (hint == RubIssue.ONE_HAND) ONE_HAND_MESSAGE else WAITING_MESSAGE)
+        msSinceStart < START_MESSAGE_MS -> Guide(START_MESSAGE)
+        endInMs != null -> Guide("계속하려면 손을 움직여 주세요 (${secondsLeft(endInMs)}초 뒤 종료)")
+        hint == RubIssue.NO_HANDS -> Guide(WAITING_MESSAGE)
+        hint == RubIssue.ONE_HAND -> Guide(ONE_HAND_MESSAGE)
+        hint == RubIssue.NOT_TOUCHING -> Guide(NOT_TOUCHING_MESSAGE)
+        else -> WhoSteps.weakestStep(cleansed, performedSteps).let { Guide(STEP_GUIDES[it].recommendationText, it) }
     }
+
+    /** 화면에 보여 줄 안내 문구와, 단계를 안내할 때 그 단계 번호. */
+    data class Guide(val message: String, val step: Int? = null)
 
     /** 남은 시간을 올림한 초. 0이 되기 전까지 '0초'를 보여 주지 않는다. */
     private fun secondsLeft(ms: Long): Long = maxOf(1L, (ms + 999) / 1000)
