@@ -1,4 +1,4 @@
-// 2026-12-18 commoner-choi 수정: 평가용 빌드에서 영상을 평가 폴더에 녹화하고 스크린샷을 건너뜀; 2026-12-20 프레임 분석 예외로 앱이 꺼지지 않게 하고 카메라 프레임을 항상 닫음; 2026-12-20 끝난 이유를 저장 중에도 보여 주고 저장이 끝난 뒤 화면을 닫음; 2026-12-20 손씻기 흐름 동안 화면이 꺼지지 않게 함, 녹화가 중간에 끝나도 손씻기를 이어 가고 영상 없이 저장, 모델이 없으면 로딩 화면으로 보냄 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-18 commoner-choi 수정: 평가용 빌드에서 영상을 평가 폴더에 녹화하고 스크린샷을 건너뜀; 2026-12-20 프레임 분석 예외로 앱이 꺼지지 않게 하고 카메라 프레임을 항상 닫음; 2026-12-20 끝난 이유를 저장 중에도 보여 주고 저장이 끝난 뒤 화면을 닫음; 2026-12-20 손씻기 흐름 동안 화면이 꺼지지 않게 함, 녹화가 중간에 끝나도 손씻기를 이어 가고 영상 없이 저장, 모델이 없으면 로딩 화면으로 보냄, 마이크 권한 없이도 손씻기를 시작함 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.handwash
 
 import android.view.WindowManager
@@ -102,20 +102,24 @@ class HandwashingActivity : ComponentActivity() {
                     Manifest.permission.CAMERA,
                     Manifest.permission.RECORD_AUDIO
                 )
-                var hasPermissions by remember {
-                    mutableStateOf(permissionsToRequest.all {
-                        ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED
-                    })
+                // 손씻기 판정에는 카메라만 필요하다. 예전에는 마이크 권한까지 받아야 손씻기를 시작할 수 있었다.
+                // 마이크 권한은 계속 묻되, 거절하면 소리 없이 녹화한다(녹화 시작 시 권한을 확인한다).
+                val cameraGranted = {
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
                 }
+                var hasPermissions by remember { mutableStateOf(cameraGranted()) }
                 val permissionLauncher = rememberLauncherForActivityResult(
                     contract = ActivityResultContracts.RequestMultiplePermissions()
-                ) { permissions ->
-                    hasPermissions = permissions.values.all { it }
+                ) { _ ->
+                    hasPermissions = cameraGranted()
                 }
 
                 LaunchedEffect(Unit) {
-                    if (!hasPermissions) {
-                        permissionLauncher.launch(permissionsToRequest)
+                    val missing = permissionsToRequest.filter {
+                        ContextCompat.checkSelfPermission(context, it) != PackageManager.PERMISSION_GRANTED
+                    }
+                    if (missing.isNotEmpty()) {
+                        permissionLauncher.launch(missing.toTypedArray())
                     }
                 }
 
@@ -176,7 +180,7 @@ class HandwashingActivity : ComponentActivity() {
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text("카메라와 오디오 권한이 필요합니다.")
+                            Text("손씻기를 확인하려면 카메라 권한이 필요합니다.")
                             Spacer(modifier = Modifier.height(8.dp))
                             Button(onClick = { permissionLauncher.launch(permissionsToRequest) }) {
                                 Text("권한 재요청")
