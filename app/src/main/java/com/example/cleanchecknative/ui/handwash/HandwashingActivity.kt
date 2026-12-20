@@ -1,4 +1,4 @@
-// 2026-12-18 commoner-choi 수정: 평가용 빌드에서 영상을 평가 폴더에 녹화하고 스크린샷을 건너뜀; 2026-12-20 프레임 분석 예외로 앱이 꺼지지 않게 하고 카메라 프레임을 항상 닫음 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-18 commoner-choi 수정: 평가용 빌드에서 영상을 평가 폴더에 녹화하고 스크린샷을 건너뜀; 2026-12-20 프레임 분석 예외로 앱이 꺼지지 않게 하고 카메라 프레임을 항상 닫음; 2026-12-20 끝난 이유를 저장 중에도 보여 주고 저장이 끝난 뒤 화면을 닫음 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.handwash
 
 import android.Manifest
@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -136,6 +137,7 @@ class HandwashingActivity : ComponentActivity() {
 
                     LaunchedEffect(initialHandNotDetected) {
                         if (initialHandNotDetected) {
+                            Toast.makeText(context, "두 손이 보이지 않아 처음 화면으로 돌아갑니다.", Toast.LENGTH_LONG).show()
                             navigateToRecognize()
                         }
                     }
@@ -153,6 +155,7 @@ class HandwashingActivity : ComponentActivity() {
                         analysisFinished = analysisFinished,
                         sessionId = viewModel.sessionId,
                         onSaveAndFinish = { videoPath, screenshotPath ->
+                            // 저장이 끝난 뒤에 화면을 닫는다. 먼저 닫으면 저장이 취소될 수 있다.
                             viewModel.saveWashResult(applicationContext, videoPath, screenshotPath)
                             navigateToRecognize()
                         }
@@ -189,7 +192,7 @@ fun HandwashingScreen(
     isWashingStarted: Boolean,
     analysisFinished: Boolean,
     sessionId: String?,
-    onSaveAndFinish: (String?, String?) -> Unit
+    onSaveAndFinish: suspend (String?, String?) -> Unit
 ) {
     val context = LocalContext.current
     val activity = context as Activity
@@ -198,7 +201,8 @@ fun HandwashingScreen(
     var isFinalizing by remember { mutableStateOf(false) }
     var videoPath by remember { mutableStateOf<String?>(null) }
 
-    val displayMessage = if (isFinalizing || analysisFinished) "저장중 입니다..." else feedbackMessage
+    // 끝난 뒤에도 끝난 이유(feedbackMessage)를 지우지 않고 저장 중이라는 말을 덧붙인다.
+    val displayMessage = if (analysisFinished) "$feedbackMessage\n저장 중입니다..." else feedbackMessage
 
     fun startRecording() {
         videoCapture?.let { vc ->
@@ -761,6 +765,8 @@ fun InfoCard(
                 text = value,
                 style = textStyle,
                 fontWeight = FontWeight.Bold,
+                // 안내 문구는 두 줄(끝난 이유 + 저장 중)이 될 수 있어 가운데 맞춘다.
+                textAlign = if (isFeedback) TextAlign.Center else null,
                 color = if (isFeedback) Color.Black else MaterialTheme.colorScheme.onSurface
             )
         }

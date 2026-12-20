@@ -1,4 +1,4 @@
-// 2026-12-18 commoner-choi 수정: 손 인식을 VIDEO 모드로 바꾸고 부위 판정을 coverage-engine으로 옮김, 평가용 빌드의 관찰 기록 추가, 안내 문구와 무동작 판정을 WashGuide·MovementDetector로 분리; 2026-12-20 손 인식·동작 분류 예외로 앱이 꺼지지 않게 함 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-18 commoner-choi 수정: 손 인식을 VIDEO 모드로 바꾸고 부위 판정을 coverage-engine으로 옮김, 평가용 빌드의 관찰 기록 추가, 안내 문구와 무동작 판정을 WashGuide·MovementDetector로 분리; 2026-12-20 손 인식·동작 분류 예외로 앱이 꺼지지 않게 함; 2026-12-20 두 손이 보여야 시작하고 손이 없거나 멈추면 알린 뒤 끝냄, 자세 안내, 저장이 끝난 뒤 화면 닫기 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.handwash
 
 import android.app.Application
@@ -17,6 +17,7 @@ import com.example.cleanchecknative.coverage.FrameObservation
 import com.example.cleanchecknative.coverage.HandSide
 import com.example.cleanchecknative.coverage.Region
 import com.example.cleanchecknative.coverage.Regions
+import com.example.cleanchecknative.coverage.RubIssue
 import com.example.cleanchecknative.coverage.Surface
 import com.example.cleanchecknative.data.db.AppDatabase
 import com.example.cleanchecknative.data.db.UserEntity
@@ -33,11 +34,13 @@ import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.*
 
@@ -128,17 +131,19 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
     private var initialDetectionJob: Job? = null
     private var mainWashingJob: Job? = null
     private var inactivityJob: Job? = null
-    private val _lastHandDetectedTime = MutableStateFlow(0L)
-    private val _lastMovementDetectedTime = MutableStateFlow(0L)
 
-    // --- Internal State for Movement Detection ---
+    // --- 시작과 끝, 안내 (메인 스레드에서만 쓴다) ---
     private val movementDetector = MovementDetector()
+    private val washSession = if (BuildConfig.EVAL_MODE) WashSession.forEvaluation() else WashSession()
+    private val postureHint = PostureHint()
+    // 손씻기가 끝난 이유. 결과 텍스트에 남긴다.
+    private var endReason: WashEndReason? = null
 
     companion object {
         private const val TAG = "HandwashingViewModel"
         private const val TOTAL_TIME_SECONDS = 180
         private const val INITIAL_DETECTION_TIMEOUT_MS = 10000L
-        private const val NO_ACTIVITY_TIMEOUT_MS = 2000L
+        private const val IDLE_CHECK_INTERVAL_MS = 250L
         private const val YOLO_INFERENCE_INTERVAL = 1
     }
 
@@ -155,9 +160,10 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
-    private fun finishAnalysis(message: String) {
+    private fun finishAnalysis(reason: WashEndReason) {
         if (_analysisFinished.value) return
-        feedbackMessage.value = message
+        endReason = reason
+        feedbackMessage.value = reason.message
         _analysisFinished.value = true
         closeEvalRecorder()
         mainWashingJob?.cancel()
@@ -181,9 +187,6 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
         inactivityJob?.cancel()
 
         totalTime.value = TOTAL_TIME_SECONDS
-        val now = System.currentTimeMillis()
-        _lastHandDetectedTime.value = now
-        _lastMovementDetectedTime.value = now
 
         mainWashingJob = viewModelScope.launch {
             while (totalTime.value > 0 && isActive) {
@@ -193,15 +196,17 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
                 }
             }
             if (isActive) {
-                finishAnalysis("손씻기 완료!")
+                finishAnalysis(WashEndReason.TIME_UP)
             }
         }
 
+        // 손 프레임이 끊겨도(카메라 멈춤 등) 끝날 수 있도록, 손 프레임과 같은 시계로 따로 확인한다.
         inactivityJob = viewModelScope.launch {
             while (isActive) {
-                delay(500)
-                if (_isWashingStarted.value && System.currentTimeMillis() - _lastMovementDetectedTime.value > NO_ACTIVITY_TIMEOUT_MS) {
-                    finishAnalysis("움직임이 없어 종료합니다.")
+                delay(IDLE_CHECK_INTERVAL_MS)
+                val reason = washSession.idleEnd(SystemClock.uptimeMillis())
+                if (reason != null) {
+                    finishAnalysis(reason)
                     break
                 }
             }
@@ -215,6 +220,9 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
         lastCleansed = emptySet()
         cleansedState.value = toCleansedState(emptySet())
         movementDetector.reset()
+        washSession.reset()
+        postureHint.reset()
+        endReason = null
         latestAction.set(null)
         totalTime.value = TOTAL_TIME_SECONDS
         totalProgress.value = 0f
@@ -258,28 +266,23 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
         if (_analysisFinished.value) return
 
         val observation = frame.observation
-        val handsDetected = observation.hands.isNotEmpty()
-        if (handsDetected) {
-            _lastHandDetectedTime.value = System.currentTimeMillis()
-
-            if (!_isWashingStarted.value) {
-                val id = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
-                sessionId = id
-                if (BuildConfig.EVAL_MODE) {
-                    evalRecorder = EvalSessionRecorder(EvalStorage.dir(getApplication<Application>()), id)
-                }
-                washStartFrameMs = observation.timestampMs
-                _isWashingStarted.value = true
-                startWashingTimers()
+        val handCount = observation.hands.size
+        if (!_isWashingStarted.value) {
+            // 두 손이 잠깐 이어 보여야 시작한다(WashSession). 시작 전 프레임은 판정 엔진과 관찰 기록에 넣지 않아,
+            // 평가용 빌드의 관찰 기록을 다시 돌리면 화면과 같은 결과가 나온다.
+            if (!washSession.onFrame(observation.timestampMs, handCount, moved = false)) {
+                feedbackMessage.value = WashGuide.message(null, emptySet(), emptySet(), hint = if (handCount == 1) RubIssue.ONE_HAND else null)
+                // 손 모양 그림은 시작 전에는 흐리게 둔다(손 라벨 없음). 카메라 위 관절 표시는 그대로 그린다.
+                handLandmarkerResult.value = Pair(frame.landmarks, emptyMap())
+                return
             }
+            startWashing(observation.timestampMs)
         }
 
         evalRecorder?.append(observation)
         val snapshot = engine.onFrame(observation)
-
-        if (movementDetector.update(snapshot.wristsPx, snapshot.palmWidthsPx)) {
-            _lastMovementDetectedTime.value = System.currentTimeMillis()
-        }
+        val moved = movementDetector.update(snapshot.wristsPx, snapshot.palmWidthsPx)
+        washSession.onFrame(observation.timestampMs, handCount, moved)
 
         if (snapshot.cleansed != lastCleansed) {
             lastCleansed = snapshot.cleansed
@@ -288,10 +291,23 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
         activeScenario.value = (snapshot.activeStep ?: -1) + 1
         updateProgressAndFeedback(snapshot, observation.timestampMs)
 
-        if (handsDetected) {
+        if (handCount > 0) {
             val facing = snapshot.facingCamera.entries.associate { (side, surface) -> side.label to surface.label }
             handLandmarkerResult.value = Pair(frame.landmarks, facing)
         }
+
+        if (snapshot.cleansed.size == Regions.ALL.size) finishAnalysis(WashEndReason.COMPLETE)
+    }
+
+    private fun startWashing(frameMs: Long) {
+        val id = SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
+        sessionId = id
+        if (BuildConfig.EVAL_MODE) {
+            evalRecorder = EvalSessionRecorder(EvalStorage.dir(getApplication<Application>()), id)
+        }
+        washStartFrameMs = frameMs
+        _isWashingStarted.value = true
+        startWashingTimers()
     }
 
     override fun onEmptyDetect() {
@@ -331,6 +347,8 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
             msSinceStart = washStartFrameMs?.let { timestampMs - it },
             cleansed = cleansed,
             performedSteps = snapshot.performedSteps,
+            hint = postureHint.update(timestampMs, snapshot.issue),
+            endInMs = washSession.msUntilIdleEnd(timestampMs),
         )
     }
 
@@ -343,7 +361,12 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
         // detector.close()
     }
 
-    fun saveWashResult(
+    /**
+     * 결과를 파일과 DB에 저장하고, 저장이 끝난 뒤에 돌아온다. 화면은 이 함수가 끝난 뒤에 닫아야 한다.
+     * 예전에는 viewModelScope에서 띄워 두고 바로 화면을 닫아, 화면과 함께 scope가 취소되면 DB 저장이 빠질 수 있었다.
+     * 한번 시작한 저장은 부른 쪽이 취소돼도 끝까지 한다(NonCancellable).
+     */
+    suspend fun saveWashResult(
         context: Context,
         videoPath: String?,
         screenshotPath: String?
@@ -353,8 +376,9 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
             closeEvalRecorder()
             return
         }
-        viewModelScope.launch(Dispatchers.IO) {
-            val currentUser = _user.value ?: return@launch
+        val reason = endReason
+        withContext(Dispatchers.IO + NonCancellable) {
+            val currentUser = _user.value ?: return@withContext
             val currentCleansedState = cleansedState.value
 
             val sdf = SimpleDateFormat("yyyy년 MM월 dd일 HH:mm:ss", Locale.getDefault())
@@ -369,6 +393,7 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
                 appendLine("판정 버전: ${CoverageEngine.VERSION}")
                 appendLine("--------------------")
                 appendLine("진행 시간: $elapsedTime 초")
+                appendLine("종료 이유: ${reason?.message ?: "-"}")
                 appendLine("전체 진행률: ${progress.toInt()}%")
                 appendLine()
                 appendLine("--- 세척된 키포인트 ---")
@@ -404,7 +429,7 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
                 metadataPath = metadataPath,
                 judgeVersion = CoverageEngine.VERSION,
             )
-            val newResultId = washResultDao.insertWashResult(result)
+            washResultDao.insertWashResult(result)
         }
     }
 
