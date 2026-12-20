@@ -1,9 +1,10 @@
-// 2026-12-20 commoner-choi 수정: 저장이 끝난 뒤 돌아오게 하고, 얼굴을 다시 찍으면 같은 사용자의 사진과 특징값을 바꿈 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-20 commoner-choi 수정: 저장이 끝난 뒤 돌아오게 하고, 얼굴을 다시 찍으면 같은 사용자의 사진과 특징값을 바꿈, 다시 찍기 전 얼굴 사진을 지움 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.user
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.cleanchecknative.data.MediaCleaner
 import com.example.cleanchecknative.data.db.AppDatabase
 import com.example.cleanchecknative.data.db.UserEntity
 import kotlinx.coroutines.NonCancellable
@@ -64,6 +65,10 @@ class UserDetailsViewModel(application: Application) : AndroidViewModel(applicat
                     embedding = newEmbedding ?: existingUser.embedding
                 )
             )
+            // 얼굴을 다시 찍었으면 예전 얼굴 사진은 더 쓰지 않으므로 지운다.
+            if (newPhotoPath != null && newPhotoPath != existingUser.photoPath) {
+                MediaCleaner.deleteOwnedFile(getApplication(), existingUser.photoPath)
+            }
             true
         }
     }

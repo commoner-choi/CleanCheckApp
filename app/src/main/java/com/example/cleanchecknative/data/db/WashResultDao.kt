@@ -1,4 +1,4 @@
-// 2026-12-20 commoner-choi 수정: 사용자별 손씻기 기록 수 조회 추가 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-20 commoner-choi 수정: 사용자별 손씻기 기록 수 조회 추가, 사용자별 기록 조회 추가 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.data.db
 
 import androidx.room.*
@@ -20,6 +20,10 @@ interface WashResultDao {
 
     @Query("DELETE FROM wash_results WHERE id = :resultId")
     suspend fun deleteResultById(resultId: Int)
+
+    /** 사용자를 지우기 전에 그 사용자 기록의 파일을 지우려고 읽는다. */
+    @Query("SELECT * FROM wash_results WHERE user_id = :userId")
+    suspend fun getResultsForUser(userId: String): List<WashResultEntity>
 
     /** 사용자를 지우면 함께 지워지는(외래 키 CASCADE) 손씻기 기록 수. 삭제 확인 창에 보여 준다. */
     @Query("SELECT COUNT(*) FROM wash_results WHERE user_id = :userId")

@@ -1,4 +1,4 @@
-// 2026-12-20 commoner-choi 수정: 사용자 삭제 확인 창에 함께 지워지는 손씻기 기록 수를 보여 줌 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-20 commoner-choi 수정: 사용자 삭제 확인 창에 함께 지워지는 손씻기 기록 수를 보여 줌, 삭제 확인 문구에 함께 지워지는 파일을 적음 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.userlist
 
 import android.content.Intent
@@ -123,8 +123,8 @@ fun UserListScreen(
                     Text(
                         when (val count = resultCount) {
                             null -> "${user.name} 님의 손씻기 기록을 확인하는 중입니다..."
-                            0 -> "${user.name} 님을 삭제하시겠습니까?"
-                            else -> "${user.name} 님을 삭제하면 손씻기 기록 ${count}개도 함께 삭제되며 되돌릴 수 없습니다. 삭제하시겠습니까?"
+                            0 -> "${user.name} 님과 얼굴 사진을 삭제합니다. 되돌릴 수 없습니다. 삭제하시겠습니까?"
+                            else -> "${user.name} 님을 삭제하면 얼굴 사진과 손씻기 기록 ${count}개(영상, 스크린샷, 결과 파일 포함)도 함께 삭제되며 되돌릴 수 없습니다. 삭제하시겠습니까?"
                         }
                     )
                 },
