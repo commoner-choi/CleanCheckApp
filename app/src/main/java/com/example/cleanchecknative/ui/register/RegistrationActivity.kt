@@ -1,4 +1,4 @@
-// 2026-12-20 commoner-choi 수정: 얼굴을 다시 찍을 때 기존 사용자 id를 넘김 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-20 commoner-choi 수정: 얼굴을 다시 찍을 때 기존 사용자 id를 넘김, 얼굴을 찾는 동안 안내 문구를 보여 줌 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.register
 
 import android.content.Intent
@@ -56,14 +56,16 @@ class RegistrationActivity : ComponentActivity() {
             setContent {
                 CleanCheckNativeTheme {
                     val uiState by viewModel.uiState.collectAsState()
+                    val hint by viewModel.hint.collectAsState()
                     val context = LocalContext.current
                     val coroutineScope = rememberCoroutineScope()
 
                     RegistrationScreen(
                         uiState = uiState,
+                        hint = hint,
                         cameraProvider = cameraProvider,
-                        onFaceDetected = { bitmap, rect ->
-                            viewModel.onFaceDetected(bitmap, rect)
+                        onFrame = { issue, face, bitmap ->
+                            viewModel.onFrame(issue, face, bitmap)
                         },
                         onCameraReady = {
                             viewModel.startRegistrationProcess()
@@ -103,8 +105,9 @@ class RegistrationActivity : ComponentActivity() {
 @Composable
 fun RegistrationScreen(
     uiState: RegistrationState,
+    hint: String?,
     cameraProvider: ProcessCameraProvider?,
-    onFaceDetected: (android.graphics.Bitmap, android.graphics.Rect) -> Unit,
+    onFrame: (com.example.cleanchecknative.domain.FaceIssue?, com.example.cleanchecknative.domain.FaceBox?, android.graphics.Bitmap?) -> Unit,
     onCameraReady: () -> Unit
 ) {
     Box(modifier = Modifier.fillMaxSize().background(Color.Black)) {
@@ -112,8 +115,7 @@ fun RegistrationScreen(
             CameraView(
                 modifier = Modifier.fillMaxSize(),
                 cameraProvider = cameraProvider,
-                onFaceDetected = onFaceDetected,
-                onNoFaceDetected = {},
+                onFrame = onFrame,
                 onCameraReady = onCameraReady
             )
         }
@@ -129,6 +131,19 @@ fun RegistrationScreen(
         )
 
         OverlayForState(uiState)
+
+        // 얼굴을 찾는 동안 왜 아직 찍히지 않는지 알려 준다(예전에는 아무 안내 없이 기다렸다).
+        if (uiState is RegistrationState.Detecting) {
+            Text(
+                text = hint ?: "정면을 응시해주세요",
+                color = Color.White,
+                fontSize = 35.sp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .background(Color.Black.copy(alpha = 0.5f))
+                    .padding(horizontal = 24.dp, vertical = 12.dp)
+            )
+        }
     }
 }
 

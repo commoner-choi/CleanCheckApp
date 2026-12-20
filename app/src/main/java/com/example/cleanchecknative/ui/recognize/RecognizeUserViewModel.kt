@@ -1,3 +1,4 @@
+// 2026-12-20 commoner-choi 수정: 얼굴 특징값 계산을 메인 스레드 밖으로 옮기고, 얼굴 검사 기준을 등록 화면과 함께 쓰는 FaceQuality로 옮김 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.recognize
 
 import android.app.Application
@@ -8,14 +9,18 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.cleanchecknative.data.db.AppDatabase
 import com.example.cleanchecknative.data.db.UserEntity
+import com.example.cleanchecknative.domain.FaceBox
+import com.example.cleanchecknative.domain.FaceIssue
 import com.example.cleanchecknative.domain.FaceNet
 import com.example.cleanchecknative.ui.common.BitmapUtils
-import com.google.mlkit.vision.face.Face
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
 
 class RecognizeUserViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -32,6 +37,10 @@ class RecognizeUserViewModel(application: Application) : AndroidViewModel(applic
     val feedbackMessage = _feedbackMessage.asStateFlow()
 
     private val faceNet = FaceNet(application)
+    // 얼굴 특징값 계산(TFLite)은 메인 스레드가 아니라 이 스레드 하나에서 한다. 예전에는 메인 스레드에서 돌아 화면이 끊겼다.
+    // onCleared에서 모델을 같은 스레드에서 닫아, 계산 중에 닫히지 않게 한다.
+    private val faceNetExecutor = Executors.newSingleThreadExecutor()
+    private val faceNetDispatcher = faceNetExecutor.asCoroutineDispatcher()
     private val userDao = AppDatabase.getDatabase(application).userDao()
 
     private var trackedUserId: String? = null
@@ -41,58 +50,26 @@ class RecognizeUserViewModel(application: Application) : AndroidViewModel(applic
     companion object {
         private const val RECOGNITION_THRESHOLD = 1.0f
         private const val TRACKING_DURATION_MS = 1000L // 1초 검증 시간은 유지
-        private const val CENTER_THRESHOLD = 0.2f // 화면 중앙에서 20% 이내
-        private const val MIN_FACE_SIZE_RATIO = 0.05f // 얼굴이 화면 너비의 5% 이상 차지
-        private const val MAX_EULER_ANGLE_Y = 10.0f // 좌우 최대 각도
-        private const val MAX_EULER_ANGLE_X = 10.0f // 상하 최대 각도
+        // 얼굴 크기·위치·각도 기준은 등록 화면과 함께 쓰도록 FaceQuality로 옮겼다.
+        private const val IDLE_MESSAGE = "얼굴이 인식되면 시작됩니다"
     }
 
-    fun processFaces(faces: List<Face>, bitmap: Bitmap) {
+    /**
+     * 카메라 한 프레임의 얼굴 검사 결과를 받는다(메인 스레드). issue는 FaceQuality.check의 결과이고,
+     * 문제가 없을 때만 face와 bitmap이 있다.
+     */
+    fun processFrame(issue: FaceIssue?, face: FaceBox?, bitmap: Bitmap?) {
         if (_uiState.value is RecognitionState.Success) return
 
-        if (faces.isEmpty()) {
+        if (issue != null) {
             resetTracking()
-            _feedbackMessage.value = "얼굴이 인식되면 시작됩니다"
+            _feedbackMessage.value = if (issue == FaceIssue.NO_FACE) IDLE_MESSAGE else issue.message
             return
         }
-
-        if (faces.size > 1) {
-            resetTracking()
-            _feedbackMessage.value = "한 명만 화면에 나와야 합니다"
-            return
-        }
-
-        val face = faces.first()
-        val faceWidthRatio = face.boundingBox.width().toFloat() / bitmap.width
-
-        if (faceWidthRatio < MIN_FACE_SIZE_RATIO) {
-            resetTracking()
-            _feedbackMessage.value = "조금 더 가까이 다가와 주세요"
-            return
-        }
-
-        if (!isFaceCentered(face, bitmap.width)) {
-            resetTracking()
-            _feedbackMessage.value = "얼굴을 중앙으로 이동시켜주세요"
-            return
-        }
-
-        if (kotlin.math.abs(face.headEulerAngleY) > MAX_EULER_ANGLE_Y || kotlin.math.abs(face.headEulerAngleX) > MAX_EULER_ANGLE_X) {
-            resetTracking()
-            _feedbackMessage.value = "얼굴을 정면으로 향하게 해주세요"
-            return
-        }
+        if (face == null || bitmap == null) return
 
         _feedbackMessage.value = "잠시 유지해주세요..."
-        recognizeFace(bitmap, face.boundingBox)
-    }
-
-    private fun isFaceCentered(face: Face, imageWidth: Int): Boolean {
-        val faceBox = face.boundingBox
-        val faceCenterX = faceBox.centerX()
-        val imageCenterX = imageWidth / 2
-        val dx = (faceCenterX - imageCenterX).toFloat() / imageWidth
-        return kotlin.math.abs(dx) < CENTER_THRESHOLD
+        recognizeFace(bitmap, Rect(face.left, face.top, face.right, face.bottom))
     }
 
     private fun recognizeFace(bitmap: Bitmap, faceBoundingBox: Rect) {
@@ -100,8 +77,10 @@ class RecognizeUserViewModel(application: Application) : AndroidViewModel(applic
 
         recognitionJob = viewModelScope.launch {
             try {
-                val croppedBitmap = BitmapUtils.cropBitmapWithPadding(bitmap, faceBoundingBox, 1.8f)
-                val embedding = faceNet.getFaceEmbedding(croppedBitmap)
+                val embedding = withContext(faceNetDispatcher) {
+                    val croppedBitmap = BitmapUtils.cropBitmapWithPadding(bitmap, faceBoundingBox, 1.8f)
+                    faceNet.getFaceEmbedding(croppedBitmap)
+                }
                 val bestMatch = findBestMatch(embedding)
 
                 if (bestMatch != null) {
@@ -160,13 +139,14 @@ class RecognizeUserViewModel(application: Application) : AndroidViewModel(applic
 
     fun resetState() {
         _uiState.value = RecognitionState.Idle
-        _feedbackMessage.value = "얼굴이 인식되면 시작됩니다"
+        _feedbackMessage.value = IDLE_MESSAGE
         resetTracking()
     }
 
     override fun onCleared() {
         super.onCleared()
-        faceNet.close()
+        faceNetExecutor.execute { faceNet.close() }
+        faceNetExecutor.shutdown()
     }
 }
 

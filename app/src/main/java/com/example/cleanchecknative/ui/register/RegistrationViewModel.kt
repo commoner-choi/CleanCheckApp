@@ -1,4 +1,4 @@
-// 2026-12-20 commoner-choi 수정: 얼굴 사진을 캐시가 아닌 앱 파일 폴더에 저장 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-20 commoner-choi 수정: 얼굴 사진을 캐시가 아닌 앱 파일 폴더에 저장, 얼굴 등록에 인식과 같은 기준을 쓰고 안내를 보여 주며, 특징값 계산을 메인 스레드 밖으로 옮김 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.register
 
 import android.app.Application
@@ -6,12 +6,17 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.cleanchecknative.domain.FaceBox
+import com.example.cleanchecknative.domain.FaceIssue
 import com.example.cleanchecknative.domain.FaceNet
 import com.example.cleanchecknative.ui.common.BitmapUtils
+import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.util.concurrent.Executors
 import java.io.File
 import java.io.FileOutputStream
 
@@ -20,9 +25,16 @@ class RegistrationViewModel(application: Application) : AndroidViewModel(applica
     private val _uiState = MutableStateFlow<RegistrationState>(RegistrationState.Idle)
     val uiState = _uiState.asStateFlow()
 
+    // 얼굴을 찾는 동안 화면에 보여 줄 안내. 등록할 만한 얼굴이면 null.
+    private val _hint = MutableStateFlow<String?>(null)
+    val hint = _hint.asStateFlow()
+
     private val faceNet: FaceNet by lazy {
         FaceNet(getApplication())
     }
+    // 얼굴 특징값 계산과 사진 저장은 메인 스레드 밖의 이 스레드에서 한다. 모델도 같은 스레드에서 닫는다.
+    private val faceNetExecutor = Executors.newSingleThreadExecutor()
+    private val faceNetDispatcher = faceNetExecutor.asCoroutineDispatcher()
 
     fun startRegistrationProcess() {
         if (_uiState.value !is RegistrationState.Idle) return
@@ -36,15 +48,26 @@ class RegistrationViewModel(application: Application) : AndroidViewModel(applica
         }
     }
 
-    fun onFaceDetected(bitmap: Bitmap, faceBoundingBox: Rect) {
+    /**
+     * 카메라 한 프레임의 얼굴 검사 결과를 받는다(분석 스레드). 카운트다운이 끝난 뒤 인식 화면과 같은 기준을
+     * 통과한 첫 얼굴을 등록한다. 통과하지 못하면 이유를 안내하고 다음 프레임을 기다린다.
+     */
+    fun onFrame(issue: FaceIssue?, face: FaceBox?, bitmap: Bitmap?) {
         if (_uiState.value !is RegistrationState.Detecting) return
+        _hint.value = issue?.message
+        if (issue != null || face == null || bitmap == null) return
+        // 분석 스레드에서 불리므로, 두 프레임이 함께 등록되지 않게 상태를 한 번에 바꾼다.
+        if (!_uiState.compareAndSet(RegistrationState.Detecting, RegistrationState.Processing)) return
+        val faceBoundingBox = Rect(face.left, face.top, face.right, face.bottom)
 
         viewModelScope.launch {
-            _uiState.value = RegistrationState.Processing
             try {
-                val croppedBitmap = BitmapUtils.cropBitmapWithPadding(bitmap, faceBoundingBox, 1.8f)
-                val embedding = faceNet.getFaceEmbedding(croppedBitmap)
-                val imagePath = saveImageToFile(croppedBitmap)
+                val (imagePath, embedding) = withContext(faceNetDispatcher) {
+                    val croppedBitmap = BitmapUtils.cropBitmapWithPadding(bitmap, faceBoundingBox, 1.8f)
+                    val embedding = faceNet.getFaceEmbedding(croppedBitmap)
+                    saveImageToFile(croppedBitmap) to embedding
+                }
+                _hint.value = null
                 _uiState.value = RegistrationState.Success(imagePath, embedding)
             } catch (e: Exception) {
                 _uiState.value = RegistrationState.Error("캡처에 실패했습니다. 다시 시도해주세요.")
@@ -54,6 +77,7 @@ class RegistrationViewModel(application: Application) : AndroidViewModel(applica
 
     fun resetState() {
         _uiState.value = RegistrationState.Idle
+        _hint.value = null
     }
 
     // 얼굴 사진은 사용자 목록과 상세 화면에서 계속 쓰므로, 시스템이 지울 수 있는 캐시 폴더가 아니라 앱 파일 폴더에 둔다.
@@ -68,7 +92,8 @@ class RegistrationViewModel(application: Application) : AndroidViewModel(applica
 
     override fun onCleared() {
         super.onCleared()
-        faceNet.close()
+        faceNetExecutor.execute { faceNet.close() }
+        faceNetExecutor.shutdown()
     }
 }
 

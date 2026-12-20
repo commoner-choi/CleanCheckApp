@@ -1,4 +1,4 @@
-// 2026-12-20 commoner-choi 수정: 손씻기 흐름 동안 화면이 꺼지지 않게 함 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-20 commoner-choi 수정: 손씻기 흐름 동안 화면이 꺼지지 않게 함, 얼굴 검출 결과를 분석 스레드에서 처리하고, 알아볼 만한 얼굴일 때만 프레임을 변환함 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.recognize
 
 import android.view.WindowManager
@@ -39,6 +39,8 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import coil.compose.rememberAsyncImagePainter
 import com.example.cleanchecknative.data.db.UserEntity
+import com.example.cleanchecknative.domain.FaceBox
+import com.example.cleanchecknative.domain.FaceQuality
 import com.example.cleanchecknative.ui.common.BitmapUtils
 import com.example.cleanchecknative.ui.handwash.HandwashLoadingActivity
 import com.example.cleanchecknative.ui.handwash.HandwashingActivity
@@ -48,7 +50,9 @@ import com.google.mlkit.vision.face.FaceDetection
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.Executor
 import java.util.concurrent.Executors
+import java.util.concurrent.RejectedExecutionException
 
 class RecognizeUserActivity : ComponentActivity() {
 
@@ -73,8 +77,8 @@ class RecognizeUserActivity : ComponentActivity() {
                 RecognizeUserScreen(
                     uiState = uiState,
                     feedbackMessage = feedbackMessage,
-                    onFacesDetected = { faces, bitmap ->
-                        viewModel.processFaces(faces, bitmap)
+                    onFrame = { issue, face, bitmap ->
+                        viewModel.processFrame(issue, face, bitmap)
                     },
                     onReset = { viewModel.resetState() }
                 )
@@ -88,7 +92,7 @@ class RecognizeUserActivity : ComponentActivity() {
 fun RecognizeUserScreen(
     uiState: RecognitionState,
     feedbackMessage: String,
-    onFacesDetected: (List<com.google.mlkit.vision.face.Face>, android.graphics.Bitmap) -> Unit,
+    onFrame: (com.example.cleanchecknative.domain.FaceIssue?, com.example.cleanchecknative.domain.FaceBox?, android.graphics.Bitmap?) -> Unit,
     onReset: () -> Unit
 ) {
     val context = LocalContext.current
@@ -101,7 +105,7 @@ fun RecognizeUserScreen(
     ) {
         // Layer 1: Camera (only when not in confirmation)
         if (!isConfirmation) {
-            CameraView(onFacesDetected = onFacesDetected)
+            CameraView(onFrame = onFrame)
         }
 
         // Layer 2: Logo (always visible)
@@ -156,7 +160,7 @@ fun RecognizeUserScreen(
 @SuppressLint("UnsafeOptInUsageError")
 @Composable
 private fun CameraView(
-    onFacesDetected: (List<com.google.mlkit.vision.face.Face>, android.graphics.Bitmap) -> Unit
+    onFrame: (com.example.cleanchecknative.domain.FaceIssue?, com.example.cleanchecknative.domain.FaceBox?, android.graphics.Bitmap?) -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -171,6 +175,16 @@ private fun CameraView(
 
     val faceDetector = remember { FaceDetection.getClient(highAccuracyOpts) }
     val executor = remember { Executors.newSingleThreadExecutor() }
+    // 얼굴 검출 결과는 분석 스레드에서 처리한다. 화면을 떠나 실행기가 닫힌 뒤 늦게 온 결과는 버린다.
+    val listenerExecutor = remember {
+        Executor { task ->
+            try {
+                executor.execute(task)
+            } catch (e: RejectedExecutionException) {
+                // 화면을 떠난 뒤의 결과
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -182,6 +196,7 @@ private fun CameraView(
     AndroidView(
         factory = { ctx ->
             val previewView = PreviewView(ctx).apply { scaleX = -1f }
+            val mainExecutor = ContextCompat.getMainExecutor(ctx)
             cameraProviderFuture.addListener({
                 val cameraProvider = cameraProviderFuture.get()
                 val preview = Preview.Builder().build().also {
@@ -194,14 +209,23 @@ private fun CameraView(
                         it.setAnalyzer(executor) { imageProxy ->
                             val image = imageProxy.image
                             if (image != null) {
-                                val processImage = InputImage.fromMediaImage(image, imageProxy.imageInfo.rotationDegrees)
+                                val rotation = imageProxy.imageInfo.rotationDegrees
+                                val processImage = InputImage.fromMediaImage(image, rotation)
+                                // 얼굴 상자는 회전을 적용한 이미지 좌표다. 화면 폭도 같은 좌표로 잰다.
+                                val imageWidth = if (rotation % 180 == 0) imageProxy.width else imageProxy.height
+                                // 예전에는 결과를 메인 스레드에서 받아 얼굴이 없어도 매 프레임을 Bitmap으로 바꿨다.
+                                // 이제 분석 스레드에서 받고, 알아볼 만한 얼굴일 때만 Bitmap으로 바꾼다.
                                 faceDetector.process(processImage)
-                                    .addOnSuccessListener { faces ->
-                                        BitmapUtils.toBitmap(imageProxy)?.let { bitmap ->
-                                            onFacesDetected(faces, bitmap)
+                                    .addOnSuccessListener(listenerExecutor) { faces ->
+                                        val boxes = faces.map { face ->
+                                            val box = face.boundingBox
+                                            FaceBox(box.left, box.top, box.right, box.bottom, face.headEulerAngleY, face.headEulerAngleX)
                                         }
+                                        val issue = FaceQuality.check(boxes, imageWidth)
+                                        val bitmap = if (issue == null) BitmapUtils.toBitmap(imageProxy) else null
+                                        mainExecutor.execute { onFrame(issue, boxes.singleOrNull(), bitmap) }
                                     }
-                                    .addOnCompleteListener {
+                                    .addOnCompleteListener(listenerExecutor) {
                                         imageProxy.close()
                                     }
                             } else {
