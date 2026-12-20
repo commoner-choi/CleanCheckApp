@@ -1,4 +1,4 @@
-// 2026-12-18 commoner-choi 수정: 평가용 빌드에서 영상을 평가 폴더에 녹화하고 스크린샷을 건너뜀; 2026-12-20 프레임 분석 예외로 앱이 꺼지지 않게 하고 카메라 프레임을 항상 닫음; 2026-12-20 끝난 이유를 저장 중에도 보여 주고 저장이 끝난 뒤 화면을 닫음; 2026-12-20 손씻기 흐름 동안 화면이 꺼지지 않게 함, 녹화가 중간에 끝나도 손씻기를 이어 가고 영상 없이 저장 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-18 commoner-choi 수정: 평가용 빌드에서 영상을 평가 폴더에 녹화하고 스크린샷을 건너뜀; 2026-12-20 프레임 분석 예외로 앱이 꺼지지 않게 하고 카메라 프레임을 항상 닫음; 2026-12-20 끝난 이유를 저장 중에도 보여 주고 저장이 끝난 뒤 화면을 닫음; 2026-12-20 손씻기 흐름 동안 화면이 꺼지지 않게 함, 녹화가 중간에 끝나도 손씻기를 이어 가고 영상 없이 저장, 모델이 없으면 로딩 화면으로 보냄 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.handwash
 
 import android.view.WindowManager
@@ -83,6 +83,13 @@ class HandwashingActivity : ComponentActivity() {
 
         val userId = intent.getStringExtra("USER_ID_EXTRA")
         if (userId == null) {
+            finish()
+            return
+        }
+        // 앱 프로세스가 다시 시작된 뒤 시스템이 이 화면을 바로 되살리면 모델이 없다. ViewModel을 만들기 전에
+        // 로딩 화면으로 보낸다(예전에는 ViewModel 생성에서 예외가 나 앱이 꺼졌다).
+        if (!ModelLoader.isLoaded) {
+            startActivity(Intent(this, HandwashLoadingActivity::class.java).putExtra("USER_ID_EXTRA", userId))
             finish()
             return
         }

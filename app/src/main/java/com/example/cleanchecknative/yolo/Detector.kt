@@ -1,9 +1,12 @@
+// 2026-12-20 commoner-choi 수정: 동작 분류 모델을 NNAPI로 못 열면 CPU로 열고, 화면에 걸친 상자를 버리지 않고 자름 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.yolo
 
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import android.os.SystemClock
+import android.util.Log
+import com.example.cleanchecknative.domain.firstSuccessful
 import org.tensorflow.lite.DataType
 import org.tensorflow.lite.Interpreter
 import org.tensorflow.lite.nnapi.NnApiDelegate
@@ -20,6 +23,7 @@ import java.io.InputStream
 import java.io.InputStreamReader
 import kotlin.math.max
 import kotlin.math.min
+import java.nio.MappedByteBuffer
 
 class Detector(
     private val context: Context,
@@ -42,13 +46,9 @@ class Detector(
         .build()
 
     init {
-        val options = Interpreter.Options().apply{
-            addDelegate(NnApiDelegate())
-        }
-
         try {
             val model = FileUtil.loadMappedFile(context, modelPath)
-            interpreter = Interpreter(model, options)
+            interpreter = createInterpreter(model)
 
             val inputShape = interpreter.getInputTensor(0)?.shape()
             val outputShape = interpreter.getOutputTensor(0)?.shape()
@@ -84,9 +84,24 @@ class Detector(
                 e.printStackTrace()
             }
         } catch (e: Exception) {
-            e.printStackTrace()
+            // 여기서 실패하면 isReady가 false다. detect는 아무것도 하지 않고, 판정 엔진은 단계 없이 판정한다.
+            Log.e(TAG, "동작 분류 모델을 열지 못함", e)
         }
     }
+
+    /** 모델을 열어 동작을 분류할 수 있는지. 로딩 화면이 열지 못했을 때 알리는 데 쓴다. */
+    val isReady: Boolean get() = ::interpreter.isInitialized && tensorWidth > 0 && tensorHeight > 0 && numChannel > 0
+
+    /**
+     * NNAPI로 열어 보고, 기기가 지원하지 않아 실패하면 CPU로 연다.
+     * 예전에는 NNAPI로만 열어, 실패하면 이 앱이 켜져 있는 동안 동작 분류가 말없이 꺼졌다.
+     */
+    private fun createInterpreter(model: MappedByteBuffer): Interpreter = firstSuccessful(
+        listOf(
+            "NNAPI" to { Interpreter(model, Interpreter.Options().apply { addDelegate(NnApiDelegate()) }) },
+            "CPU" to { Interpreter(model, Interpreter.Options()) },
+        ),
+    ) { name, e -> Log.w(TAG, "$name(으)로 동작 분류 모델을 열지 못함", e) }
 
     fun setDetectorListener(listener: DetectorListener) {
         this.detectorListener = listener
@@ -95,12 +110,8 @@ class Detector(
     fun restart() {
         interpreter.close()
 
-        val options = Interpreter.Options().apply{
-            addDelegate(NnApiDelegate())
-        }
-
         val model = FileUtil.loadMappedFile(context, modelPath)
-        interpreter = Interpreter(model, options)
+        interpreter = createInterpreter(model)
     }
 
     fun close() {
@@ -202,21 +213,20 @@ class Detector(
                 val x2_orig = (x2 * tensorWidth - (tensorWidth - originalWidth * scale) / 2) / scale
                 val y2_orig = (y2 * tensorHeight - (tensorHeight - originalHeight * scale) / 2) / scale
 
-                if (x1_orig < 0F || x1_orig > originalWidth) continue
-                if (y1_orig < 0F || y1_orig > originalHeight) continue
-                if (x2_orig < 0F || x2_orig > originalWidth) continue
-                if (y2_orig < 0F || y2_orig > originalHeight) continue
+                // 화면에 걸친 상자는 버리지 않고 화면 안으로 자른다(손이 화면 가장자리에서 들어올 때).
+                val (bx1, by1, bx2, by2) = clampToFrame(x1_orig, y1_orig, x2_orig, y2_orig, originalWidth, originalHeight)
+                    ?: continue
 
                 boundingBoxes.add(
                     BoundingBox(
-                        x1 = x1_orig / originalWidth,
-                        y1 = y1_orig / originalHeight,
-                        x2 = x2_orig / originalWidth,
-                        y2 = y2_orig / originalHeight,
-                        cx = (x1_orig + x2_orig) / (2 * originalWidth),
-                        cy = (y1_orig + y2_orig) / (2 * originalHeight),
-                        w = (x2_orig - x1_orig) / originalWidth,
-                        h = (y2_orig - y1_orig) / originalHeight,
+                        x1 = bx1 / originalWidth,
+                        y1 = by1 / originalHeight,
+                        x2 = bx2 / originalWidth,
+                        y2 = by2 / originalHeight,
+                        cx = (bx1 + bx2) / (2 * originalWidth),
+                        cy = (by1 + by2) / (2 * originalHeight),
+                        w = (bx2 - bx1) / originalWidth,
+                        h = (by2 - by1) / originalHeight,
                         cnf = maxConf,
                         cls = maxIdx,
                         clsName = clsName
@@ -269,6 +279,7 @@ class Detector(
     }
 
     companion object {
+        private const val TAG = "Detector"
         private const val INPUT_MEAN = 0f
         private const val INPUT_STANDARD_DEVIATION = 255f
         private val INPUT_IMAGE_TYPE = DataType.FLOAT32

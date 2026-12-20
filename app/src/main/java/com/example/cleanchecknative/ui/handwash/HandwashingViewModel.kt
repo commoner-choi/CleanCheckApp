@@ -1,4 +1,4 @@
-// 2026-12-18 commoner-choi 수정: 손 인식을 VIDEO 모드로 바꾸고 부위 판정을 coverage-engine으로 옮김, 평가용 빌드의 관찰 기록 추가, 안내 문구와 무동작 판정을 WashGuide·MovementDetector로 분리; 2026-12-20 손 인식·동작 분류 예외로 앱이 꺼지지 않게 함; 2026-12-20 두 손이 보여야 시작하고 손이 없거나 멈추면 알린 뒤 끝냄, 자세 안내, 저장이 끝난 뒤 화면 닫기 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-18 commoner-choi 수정: 손 인식을 VIDEO 모드로 바꾸고 부위 판정을 coverage-engine으로 옮김, 평가용 빌드의 관찰 기록 추가, 안내 문구와 무동작 판정을 WashGuide·MovementDetector로 분리; 2026-12-20 손 인식·동작 분류 예외로 앱이 꺼지지 않게 함; 2026-12-20 두 손이 보여야 시작하고 손이 없거나 멈추면 알린 뒤 끝냄, 자세 안내, 저장이 끝난 뒤 화면 닫기, 동작 분류를 전용 스레드로 옮겨 손 인식 프레임을 줄이지 않게 함 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.handwash
 
 import android.app.Application
@@ -74,14 +74,32 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
     /** 손 프레임 하나: 엔진에 넣을 관찰과, 화면에 넘길 MediaPipe 좌표 */
     private class HandFrame(val observation: FrameObservation, val landmarks: List<List<NormalizedLandmark>>)
 
-    // 동작 분류(YOLO)의 가장 최근 결과. 카메라 분석 스레드에서 쓰고 손 인식 스레드에서 읽는다.
+    // 동작 분류(YOLO)의 가장 최근 결과. 동작 분류 스레드에서 쓰고 손 인식 스레드에서 읽는다.
     private val latestAction = AtomicReference<ActionObservation?>(null)
 
     // 카메라 프레임을 받은 시각. 동작 분류와 손 인식이 같은 프레임에 같은 시각을 쓰게 해서,
     // 엔진이 보는 두 결과의 시간 차가 동작 분류의 추론 시간이 아니라 실제 프레임 차이가 되게 한다.
-    // 둘 다 카메라 분석 스레드에서만 쓴다(detect는 리스너를, submit은 clockMs를 같은 스레드에서 부른다).
+    // 카메라 분석 스레드에서만 쓰고 읽는다(두 게이트의 submit이 같은 스레드에서 clockMs를 부른다).
     private var cameraFrameTimestampMs = 0L
+    // 동작 분류가 처리 중인 프레임의 시각. 동작 분류 스레드에서만 쓴다(detect가 같은 스레드에서 리스너를 부른다).
+    @Volatile
     private var yoloFrameTimestampMs = 0L
+
+    // 동작 분류도 전용 스레드 하나에서 한 프레임씩 돌린다. 예전에는 카메라 분석 스레드에서 손 인식보다 먼저 돌아,
+    // 동작 분류가 느리면 손 인식이 받는 프레임도 그만큼 줄었다(판정 엔진은 프레임 간격을 0.2초까지만 센다).
+    // 이제 카메라 스레드는 두 게이트에 프레임을 넘기기만 하고, 각자 처리 중이면 그 프레임을 건너뛴다.
+    private val actionExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val actionFrameGate = VideoFrameGate<Bitmap, Unit>(
+        executor = actionExecutor,
+        clockMs = { cameraFrameTimestampMs },
+        detect = { bitmap, timestampMs ->
+            yoloFrameTimestampMs = timestampMs
+            detector.detect(bitmap)
+        },
+        onResult = { _, _ -> },
+        // 동작 분류가 실패해도 손 인식은 이어 간다. 이전 분류 결과는 actionMaxAgeMs가 지나면 판정에 쓰이지 않는다.
+        onError = { _, error -> Log.w(TAG, "동작 분류 실패, 이 프레임은 건너뜀", error) },
+    )
 
     // 손 인식은 전용 스레드 하나에서 한 프레임씩 순서대로 돌린다(VIDEO 모드 추적이 이어지도록).
     // 결과는 메인 스레드에 넣은 순서대로 넘겨 판정 엔진이 프레임 순서대로 갱신되게 한다.
@@ -125,7 +143,6 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
 
     private val _yoloDetectedClassId = MutableStateFlow(-1)
     val yoloDetectedClassId = _yoloDetectedClassId.asStateFlow()
-    private var frameCounter = 0
 
     // --- Timer Jobs ---
     private var initialDetectionJob: Job? = null
@@ -144,7 +161,6 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
         private const val TOTAL_TIME_SECONDS = 180
         private const val INITIAL_DETECTION_TIMEOUT_MS = 10000L
         private const val IDLE_CHECK_INTERVAL_MS = 250L
-        private const val YOLO_INFERENCE_INTERVAL = 1
     }
 
     init {
@@ -232,7 +248,6 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
         washStartFrameMs = null
         activeScenario.value = 0
         _yoloDetectedClassId.value = -1
-        frameCounter = 0
 
         _isWashingStarted.value = false
         _initialHandNotDetected.value = false
@@ -247,18 +262,9 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
         if (_analysisFinished.value) return
 
         cameraFrameTimestampMs = SystemClock.uptimeMillis()
-        if (frameCounter % YOLO_INFERENCE_INTERVAL == 0) {
-            yoloFrameTimestampMs = cameraFrameTimestampMs
-            // 동작 분류가 실패해도 손 인식은 이어 간다. 이전 분류 결과는 actionMaxAgeMs가 지나면 판정에 쓰이지 않는다.
-            try {
-                detector.detect(bitmap)
-            } catch (e: Exception) {
-                Log.w(TAG, "동작 분류 실패, 이 프레임은 건너뜀", e)
-            }
-        }
-        frameCounter++
-
+        // 두 모델은 같은 Bitmap을 읽기만 한다.
         handFrameGate.submit(bitmap)
+        actionFrameGate.submit(bitmap)
     }
 
     private fun onHandFrame(frame: HandFrame) {
@@ -356,6 +362,7 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
         super.onCleared()
         closeEvalRecorder()
         handExecutor.shutdown()
+        actionExecutor.shutdown()
         // Do not close the models here as they are managed by ModelLoader singleton
         // handLandmarker.close()
         // detector.close()

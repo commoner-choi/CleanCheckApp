@@ -1,6 +1,6 @@
+// 2026-12-20 commoner-choi 수정: 카메라 프레임 변환을 CameraX ImageProxy.toBitmap()으로 바꿔 행 간격·픽셀 간격이 다른 기기에서도 맞게 함 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.common
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.ContentValues
 import android.content.Context
@@ -13,7 +13,6 @@ import android.view.PixelCopy
 import android.view.Window
 import android.widget.Toast
 import androidx.camera.core.ImageProxy
-import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -21,29 +20,14 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 
 object BitmapUtils {
 
-    @SuppressLint("UnsafeOptInUsageError")
+    /**
+     * 카메라 프레임을 화면 방향으로 돌린 Bitmap으로 바꾼다.
+     * 예전에는 YUV 평면들을 그대로 이어 붙여 NV21로 보고 JPEG(품질 100)로 압축했다 다시 풀었다. 이 방법은 행 간격(rowStride)이
+     * 이미지 폭과 같고 색 평면이 VU 교차(pixelStride 2)인 기기에서만 맞고, 다른 기기에서는 이미지가 기울거나 색이 틀렸다.
+     * CameraX의 ImageProxy.toBitmap()은 YUV_420_888의 행 간격과 픽셀 간격을 처리하고, JPEG 압축을 거치지 않아 더 빠르다.
+     */
     fun toBitmap(imageProxy: ImageProxy): Bitmap? {
-        val image = imageProxy.image ?: return null
-
-        val yBuffer = image.planes[0].buffer
-        val uBuffer = image.planes[1].buffer
-        val vBuffer = image.planes[2].buffer
-
-        val ySize = yBuffer.remaining()
-        val uSize = uBuffer.remaining()
-        val vSize = vBuffer.remaining()
-
-        val nv21 = ByteArray(ySize + uSize + vSize)
-
-        yBuffer.get(nv21, 0, ySize)
-        vBuffer.get(nv21, ySize, vSize)
-        uBuffer.get(nv21, ySize + vSize, uSize)
-
-        val yuvImage = YuvImage(nv21, ImageFormat.NV21, image.width, image.height, null)
-        val out = ByteArrayOutputStream()
-        yuvImage.compressToJpeg(Rect(0, 0, yuvImage.width, yuvImage.height), 100, out)
-        val imageBytes = out.toByteArray()
-        var bitmap = BitmapFactory.decodeByteArray(imageBytes, 0, imageBytes.size)
+        var bitmap = imageProxy.toBitmap()
 
         // Rotate the bitmap if needed
         val rotationDegrees = imageProxy.imageInfo.rotationDegrees
