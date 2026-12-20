@@ -53,7 +53,7 @@ class CoverageEngineTest {
         val hovering = { t: Long -> frame(t, a, syntheticHand(500f + shift(t), 666f, 240f, "Right"), action = palmToPalm(t)) }
         assertEquals(emptySet<Region>(), run(CoverageEngine(), 0, 3000, hovering).cleansed)
         // 같은 입력에 겹침과 움직임은 있다는 확인: 거리 조건만 풀면 칠해진다.
-        assertTrue(run(CoverageEngine(CoverageConfig(maxPalmWidthRatio = 2.0f)), 0, 3000, hovering).cleansed.isNotEmpty())
+        assertTrue(run(CoverageEngine(CoverageConfig(maxHandSizeRatio = 2.0f)), 0, 3000, hovering).cleansed.isNotEmpty())
     }
 
     @Test
@@ -156,6 +156,17 @@ class CoverageEngineTest {
         val snapshot = CoverageEngine().onFrame(frame(0, a))
         assertEquals(setOf(LEFT), snapshot.palmWidthsPx.keys)
         assertEquals(150f, snapshot.palmWidthsPx.getValue(LEFT), 0.01f)
+    }
+
+    @Test
+    fun `같은 거리에서 손을 옆으로 세워 손바닥 폭이 좁아 보여도 문지르면 칠한다`() {
+        // 손을 손목–중지 축으로 돌리면 화면에서 손바닥 폭(5–17)만 좁아지고 길이(0–9)는 그대로다.
+        fun turned(hand: HandObservation): HandObservation {
+            val wristX = hand.landmarks[0].x
+            return hand.copy(landmarks = hand.landmarks.map { Point3(wristX + (it.x - wristX) * 0.6f, it.y, it.z) })
+        }
+        val snapshot = run(CoverageEngine(), 0, 3000) { t -> frame(t, a, turned(b(t)), action = palmToPalm(t)) }
+        assertTrue(snapshot.cleansed.isNotEmpty())
     }
 
     private companion object {

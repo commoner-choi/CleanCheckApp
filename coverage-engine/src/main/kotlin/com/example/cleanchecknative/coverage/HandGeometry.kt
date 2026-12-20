@@ -28,6 +28,13 @@ object HandGeometry {
 
     fun palmWidth(points: List<Point2>): Float = distance(points[5], points[17])
 
+    /**
+     * 카메라와의 거리를 비교할 때 쓰는 손 크기: 손바닥 폭(5–17)과 손바닥 길이(손목 0–중지 뿌리 9) 중 큰 값.
+     * 손을 옆으로 세우면 폭만, 손가락을 카메라 쪽으로 향하면 길이만 화면에서 짧아지므로, 큰 쪽은 손을 돌려도 덜 변한다.
+     * 손 전체가 카메라에 가까워지면 두 값이 함께 커진다.
+     */
+    fun handSize(points: List<Point2>): Float = maxOf(palmWidth(points), distance(points[0], points[9]))
+
     fun palmCenter(points: List<Point2>): Point2 =
         Point2(
             PALM_CENTER_POINTS.map { points[it].x }.average().toFloat(),

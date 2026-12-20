@@ -50,4 +50,12 @@ class HandGeometryTest {
         assertFalse(isUsable(List(21) { Point2(5f, 5f) }))
         assertTrue(isUsable(pts))
     }
+
+    @Test
+    fun `손 크기는 손바닥 폭과 길이 중 큰 값이라 손을 옆으로 세워도 크게 줄지 않는다`() {
+        val flat = toPixels(syntheticHand(500f, 600f, 150f, "Left"), 1000, 1000)
+        val turned = flat.map { Point2(500f + (it.x - 500f) * 0.6f, it.y) }
+        assertEquals(90f, HandGeometry.palmWidth(turned), 0.1f)
+        assertTrue(HandGeometry.handSize(turned) / HandGeometry.handSize(flat) > 0.9f)
+    }
 }

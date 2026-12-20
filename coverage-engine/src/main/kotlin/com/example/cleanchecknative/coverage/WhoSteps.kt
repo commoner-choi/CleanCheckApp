@@ -28,7 +28,7 @@ object WhoSteps {
         step: Int?,
         contact: Map<HandSide, Set<Int>>,
         rubbing: Map<HandSide, Set<Int>>,
-        palmWidth: Map<HandSide, Float>,
+        handSize: Map<HandSide, Float>,
         facing: Map<HandSide, Surface>,
         config: CoverageConfig,
     ): Set<Region> {
@@ -39,7 +39,7 @@ object WhoSteps {
         return when (step) {
             0, 2 -> HandSide.values().flatMap { credit(it, listOf(PALM), rubbed(it)) }.toSet()
             1 -> {
-                val top = topHand(palmWidth, config) ?: return emptySet()
+                val top = topHand(handSize, config) ?: return emptySet()
                 credit(top, listOf(PALM), rubbed(top)) + credit(top.other, listOf(BACK), rubbed(top.other))
             }
             3, 4, 5 -> {
@@ -55,7 +55,7 @@ object WhoSteps {
                 credit(inner, innerSurfaces, rubbed(inner) intersect targets) + credit(outer, listOf(PALM), outerIndices)
             }
             else -> {
-                val top = topHand(palmWidth, config) ?: return emptySet()
+                val top = topHand(handSize, config) ?: return emptySet()
                 val bottom = top.other
                 credit(top, listOf(facing.getValue(top).opposite), rubbed(top)) +
                     credit(bottom, listOf(facing.getValue(bottom)), rubbed(bottom))
@@ -96,13 +96,13 @@ object WhoSteps {
             ),
         )!!
 
-    private fun topHand(palmWidth: Map<HandSide, Float>, config: CoverageConfig): HandSide? {
-        val left = palmWidth[HandSide.LEFT] ?: return null
-        val right = palmWidth[HandSide.RIGHT] ?: return null
+    private fun topHand(handSize: Map<HandSide, Float>, config: CoverageConfig): HandSide? {
+        val left = handSize[HandSide.LEFT] ?: return null
+        val right = handSize[HandSide.RIGHT] ?: return null
         if (left <= 0f || right <= 0f) return null
         return when {
-            left / right >= config.minTopHandWidthRatio -> HandSide.LEFT
-            right / left >= config.minTopHandWidthRatio -> HandSide.RIGHT
+            left / right >= config.minTopHandSizeRatio -> HandSide.LEFT
+            right / left >= config.minTopHandSizeRatio -> HandSide.RIGHT
             else -> null
         }
     }

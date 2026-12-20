@@ -23,10 +23,10 @@ data class CoverageConfig(
      * 표본이 4개 이상이면 축마다 가장 큰 값과 가장 작은 값을 하나씩 빼고 상자를 만든다. 한 프레임만 튄 좌표로 움직였다고 보지 않기 위해서다.
      */
     val minRelativeMotion: Float = 0.10f,
-    /** 두 손이 같은 거리에 있다고 보는 손바닥 폭 비율의 최대값 */
-    val maxPalmWidthRatio: Float = 1.35f,
-    /** 큰 손을 '위 손'으로 정하는 손바닥 폭 비율의 최소값 */
-    val minTopHandWidthRatio: Float = 1.05f,
+    /** 두 손이 같은 거리에 있다고 보는 손 크기(HandGeometry.handSize) 비율의 최대값 */
+    val maxHandSizeRatio: Float = 1.35f,
+    /** 큰 손을 '위 손'(카메라에 가까운 손)으로 정하는 손 크기 비율의 최소값 */
+    val minTopHandSizeRatio: Float = 1.05f,
     /** 손가락 선분 두께(반지름) */
     val fingerRadiusRatio: Float = 0.15f,
     /** 동작 분류 결과를 쓰는 최소 신뢰도 */

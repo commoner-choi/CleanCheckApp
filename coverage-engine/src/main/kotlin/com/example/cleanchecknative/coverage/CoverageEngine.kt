@@ -3,6 +3,7 @@ package com.example.cleanchecknative.coverage
 import com.example.cleanchecknative.coverage.HandGeometry.contains
 import com.example.cleanchecknative.coverage.HandGeometry.isUsable
 import com.example.cleanchecknative.coverage.HandGeometry.palmCenter
+import com.example.cleanchecknative.coverage.HandGeometry.handSize
 import com.example.cleanchecknative.coverage.HandGeometry.palmWidth
 import com.example.cleanchecknative.coverage.HandGeometry.toPixels
 import kotlin.math.abs
@@ -14,7 +15,7 @@ import kotlin.math.hypot
  * 한 부위는 아래를 모두 만족한 프레임의 시간만 쌓고, 쌓인 시간이 dwellToPaintMs를 넘으면 칠한다.
  * 1. 두 손이 이번 프레임에 실제로 보였다. 다른 손 아래로 사라진 손만은 마지막 모습을 붙잡아 쓴다(설계 5.9).
  * 2. 그 관절이 상대 손 영역(손바닥 다각형 + 두께 있는 뼈대) 안에 있다.
- * 3. 두 손의 손바닥 폭 비율이 maxPalmWidthRatio 이하다(같은 거리).
+ * 3. 두 손의 손 크기(손바닥 폭과 길이 중 큰 값) 비율이 maxHandSizeRatio 이하다(같은 거리).
  * 4. 그 관절이 상대 손에 대해 최근 motionWindowMs 동안 minRelativeMotion 이상 움직였다.
  * 5. WHO 단계 표(또는 동작 분류가 없을 때 위/아래 손 규칙)가 그 면을 허용한다.
  *
@@ -176,11 +177,12 @@ class CoverageEngine(private val config: CoverageConfig = CoverageConfig()) : Co
             }.toSet()
         }
 
-        val widthRatio = widths.values.max() / widths.values.min()
-        if (widthRatio > config.maxPalmWidthRatio) return
+        val sizes = points.mapValues { (_, p) -> handSize(p) }
+        val sizeRatio = sizes.values.max() / sizes.values.min()
+        if (sizeRatio > config.maxHandSizeRatio) return
 
         val rubbing = HandSide.values().associateWith { contact.getValue(it) intersect moving.getValue(it) }
-        WhoSteps.creditable(step, contact, rubbing, widths, facing, config).forEach { region ->
+        WhoSteps.creditable(step, contact, rubbing, sizes, facing, config).forEach { region ->
             val total = (rubbed[region] ?: 0L) + dt
             rubbed[region] = total
             if (total >= config.dwellToPaintMs && region !in cleansed) cleansed = cleansed + region
