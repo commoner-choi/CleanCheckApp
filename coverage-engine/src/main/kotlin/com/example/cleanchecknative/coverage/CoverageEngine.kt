@@ -88,9 +88,13 @@ class CoverageEngine(private val config: CoverageConfig = CoverageConfig()) : Co
         previousBoth = if (hands.size == 2) hands else null
         val left = judged[HandSide.LEFT]
         val right = judged[HandSide.RIGHT]
-        if (left != null && right != null) {
-            accumulate(t, dt, left, right, step, facing)
-            if (step != null) countStep(step, dt)
+        val issue = when {
+            left != null && right != null -> {
+                if (step != null) countStep(step, dt)
+                accumulate(t, dt, left, right, step, facing)
+            }
+            judged.isEmpty() -> RubIssue.NO_HANDS
+            else -> RubIssue.ONE_HAND
         }
 
         return CoverageSnapshot(
@@ -101,6 +105,7 @@ class CoverageEngine(private val config: CoverageConfig = CoverageConfig()) : Co
             performedSteps = performedSteps,
             palmWidthsPx = hands.mapValues { (_, points) -> palmWidth(points) },
             heldSide = hold?.side,
+            issue = issue,
         )
     }
 
@@ -150,6 +155,7 @@ class CoverageEngine(private val config: CoverageConfig = CoverageConfig()) : Co
         }
     }
 
+    /** 두 손으로 부위 시간을 쌓고, 칠할 수 없는 자세였으면 그 이유를 돌려준다. */
     private fun accumulate(
         t: Long,
         dt: Long,
@@ -157,7 +163,7 @@ class CoverageEngine(private val config: CoverageConfig = CoverageConfig()) : Co
         right: List<Point2>,
         step: Int?,
         facing: Map<HandSide, Surface>,
-    ) {
+    ): RubIssue? {
         val points = mapOf(HandSide.LEFT to left, HandSide.RIGHT to right)
         val widths = points.mapValues { (_, p) -> palmWidth(p) }
         val meanWidth = (widths.getValue(HandSide.LEFT) + widths.getValue(HandSide.RIGHT)) / 2f
@@ -179,7 +185,8 @@ class CoverageEngine(private val config: CoverageConfig = CoverageConfig()) : Co
 
         val sizes = points.mapValues { (_, p) -> handSize(p) }
         val sizeRatio = sizes.values.max() / sizes.values.min()
-        if (sizeRatio > config.maxHandSizeRatio) return
+        if (sizeRatio > config.maxHandSizeRatio) return RubIssue.NOT_TOUCHING
+        if (contact.values.all { it.isEmpty() }) return RubIssue.NOT_TOUCHING
 
         val rubbing = HandSide.values().associateWith { contact.getValue(it) intersect moving.getValue(it) }
         WhoSteps.creditable(step, contact, rubbing, sizes, facing, config).forEach { region ->
@@ -187,6 +194,7 @@ class CoverageEngine(private val config: CoverageConfig = CoverageConfig()) : Co
             rubbed[region] = total
             if (total >= config.dwellToPaintMs && region !in cleansed) cleansed = cleansed + region
         }
+        return null
     }
 
     /**
