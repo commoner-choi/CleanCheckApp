@@ -1,3 +1,4 @@
+// 2026-12-20 commoner-choi 수정: 얼굴 사진을 캐시가 아닌 앱 파일 폴더에 저장 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.register
 
 import android.app.Application
@@ -55,8 +56,10 @@ class RegistrationViewModel(application: Application) : AndroidViewModel(applica
         _uiState.value = RegistrationState.Idle
     }
 
+    // 얼굴 사진은 사용자 목록과 상세 화면에서 계속 쓰므로, 시스템이 지울 수 있는 캐시 폴더가 아니라 앱 파일 폴더에 둔다.
     private fun saveImageToFile(bitmap: Bitmap): String {
-        val file = File(getApplication<Application>().cacheDir, "face_${System.currentTimeMillis()}.jpg")
+        val dir = File(getApplication<Application>().filesDir, "faces").apply { mkdirs() }
+        val file = File(dir, "face_${System.currentTimeMillis()}.jpg")
         FileOutputStream(file).use {
             bitmap.compress(Bitmap.CompressFormat.JPEG, 100, it)
         }

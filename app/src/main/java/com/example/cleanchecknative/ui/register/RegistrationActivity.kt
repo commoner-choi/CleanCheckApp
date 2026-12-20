@@ -1,3 +1,4 @@
+// 2026-12-20 commoner-choi 수정: 얼굴을 다시 찍을 때 기존 사용자 id를 넘김 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.register
 
 import android.content.Intent
@@ -38,6 +39,8 @@ class RegistrationActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 사용자 상세 화면에서 '사진 다시찍기'로 왔으면 그 사용자의 id. 새 등록이면 null.
+        val retakeUserId = intent.getStringExtra(UserDetailsActivity.EXTRA_USER_ID)
 
         // --- Start: Fullscreen & Immersive Mode ---
         WindowCompat.setDecorFitsSystemWindows(window, false)
@@ -75,6 +78,8 @@ class RegistrationActivity : ComponentActivity() {
                                     val intent = Intent(context, UserDetailsActivity::class.java).apply {
                                         putExtra(UserDetailsActivity.EXTRA_IMAGE_PATH, state.imagePath)
                                         putExtra(UserDetailsActivity.EXTRA_EMBEDDING, state.embedding)
+                                        // 기존 사용자의 얼굴을 다시 찍는 중이면 그 사용자 id를 그대로 넘긴다.
+                                        retakeUserId?.let { putExtra(UserDetailsActivity.EXTRA_USER_ID, it) }
                                     }
                                     startActivity(intent)
                                     finish()

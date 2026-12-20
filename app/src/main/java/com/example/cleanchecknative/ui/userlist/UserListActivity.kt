@@ -1,3 +1,4 @@
+// 2026-12-20 commoner-choi 수정: 사용자 삭제 확인 창에 함께 지워지는 손씻기 기록 수를 보여 줌 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.userlist
 
 import android.content.Intent
@@ -51,7 +52,8 @@ class UserListActivity : ComponentActivity() {
                 val users by viewModel.users.collectAsState()
                 UserListScreen(
                     users = users,
-                    onDeleteUser = { user -> viewModel.deleteUser(user) }
+                    onDeleteUser = { user -> viewModel.deleteUser(user) },
+                    countResults = { userId -> viewModel.washResultCount(userId) }
                 )
             }
         }
@@ -67,7 +69,8 @@ class UserListActivity : ComponentActivity() {
 @Composable
 fun UserListScreen(
     users: List<UserEntity>,
-    onDeleteUser: (UserEntity) -> Unit
+    onDeleteUser: (UserEntity) -> Unit,
+    countResults: suspend (String) -> Int
 ) {
     val context = LocalContext.current
     var showDeleteDialog by remember { mutableStateOf<UserEntity?>(null) }
@@ -109,10 +112,22 @@ fun UserListScreen(
         }
 
         showDeleteDialog?.let { user ->
+            // 사용자를 지우면 그 사용자의 손씻기 기록도 DB에서 함께 지워진다(외래 키 CASCADE). 지우기 전에 몇 개인지 알린다.
+            val resultCount by produceState<Int?>(initialValue = null, user.id) {
+                value = countResults(user.id)
+            }
             AlertDialog(
                 onDismissRequest = { showDeleteDialog = null },
                 title = { Text("사용자 삭제") },
-                text = { Text("${user.name} 님을 목록에서 삭제하시겠습니까?") },
+                text = {
+                    Text(
+                        when (val count = resultCount) {
+                            null -> "${user.name} 님의 손씻기 기록을 확인하는 중입니다..."
+                            0 -> "${user.name} 님을 삭제하시겠습니까?"
+                            else -> "${user.name} 님을 삭제하면 손씻기 기록 ${count}개도 함께 삭제되며 되돌릴 수 없습니다. 삭제하시겠습니까?"
+                        }
+                    )
+                },
                 confirmButton = {
                     Button(
                         onClick = {

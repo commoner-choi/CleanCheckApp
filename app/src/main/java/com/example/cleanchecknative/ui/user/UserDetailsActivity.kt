@@ -1,5 +1,8 @@
+// 2026-12-20 commoner-choi 수정: 저장이 끝난 뒤 화면을 닫고, 기존 사용자의 얼굴 다시 찍기가 새 사용자를 만들지 않게 함 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.user
 
+import kotlinx.coroutines.launch
+import androidx.lifecycle.lifecycleScope
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
@@ -74,13 +77,23 @@ class UserDetailsActivity : ComponentActivity() {
                     user = user,
                     imagePath = imagePath ?: user?.photoPath,
                     onSave = { name, age, gender ->
-                        viewModel.saveOrUpdateUser(userId, name, age, gender, imagePath ?: user!!.photoPath, embedding)
-                        val message = if (userId == null) "사용자가 등록되었습니다." else "사용자 정보가 수정되었습니다."
-                        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-                        finish()
+                        // 저장이 끝난 뒤에 알리고 화면을 닫는다.
+                        lifecycleScope.launch {
+                            val saved = viewModel.saveOrUpdateUser(userId, name, age, gender, imagePath, embedding)
+                            val message = when {
+                                !saved -> "저장하지 못했습니다. 다시 시도해 주세요."
+                                userId == null -> "사용자가 등록되었습니다."
+                                else -> "사용자 정보가 수정되었습니다."
+                            }
+                            Toast.makeText(this@UserDetailsActivity, message, Toast.LENGTH_SHORT).show()
+                            if (saved) finish()
+                        }
                     },
                     onRetakePhoto = {
-                        startActivity(Intent(this, RegistrationActivity::class.java))
+                        // 기존 사용자면 id를 넘겨, 다시 찍은 얼굴이 새 사용자가 아니라 이 사용자에게 저장되게 한다.
+                        startActivity(Intent(this, RegistrationActivity::class.java).apply {
+                            if (userId != null) putExtra(EXTRA_USER_ID, userId)
+                        })
                         finish()
                     },
                     onGoToMainMenu = {
