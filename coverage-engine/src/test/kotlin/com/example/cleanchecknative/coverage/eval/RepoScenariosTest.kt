@@ -18,13 +18,13 @@ class RepoScenariosTest {
 
     @Test
     fun `대본 목록은 계획의 표와 같다`() {
-        val expected = (0..8).map { "S0$it" } + listOf("F01", "F02", "F03")
+        val expected = (0..9).map { "S0$it" } + listOf("S10", "F01", "F02", "F03")
         assertEquals(expected, ScenarioFile.parse(scenariosFile().readText()).map { it.id })
     }
 
     @Test
     fun `칠하면 안 되는 대본은 84부위 전부를 금지한다`() {
-        for (id in listOf("S00", "S05", "S06", "S07")) {
+        for (id in listOf("S00", "S05", "S06", "S07", "S10")) {
             assertEquals(id, Regions.ALL.toSet(), scenarios.getValue(id).mustNotPaint)
             assertTrue(id, scenarios.getValue(id).mustPaint.isEmpty())
         }
@@ -39,5 +39,11 @@ class RepoScenariosTest {
     fun `팔을 교차한 대본은 한쪽 손등 대본과 정답이 같다`() {
         assertEquals(scenarios.getValue("S04").mustPaint, scenarios.getValue("S08").mustPaint)
         assertEquals(scenarios.getValue("S04").mustNotPaint, scenarios.getValue("S08").mustNotPaint)
+    }
+
+    @Test
+    fun `포갠 손바닥 대본은 손바닥끼리 대본과 정답이 같다`() {
+        assertEquals(scenarios.getValue("S03").mustPaint, scenarios.getValue("S09").mustPaint)
+        assertEquals(scenarios.getValue("S03").mustNotPaint, scenarios.getValue("S09").mustNotPaint)
     }
 }

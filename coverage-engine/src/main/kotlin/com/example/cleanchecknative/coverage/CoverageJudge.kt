@@ -14,6 +14,8 @@ data class CoverageSnapshot(
     val performedSteps: Set<Int> = emptySet(),
     /** 이번 프레임에 보인 손의 손바닥 폭(관절 5–17 거리, 픽셀). 화면이 거리와 상관없는 기준을 쓸 때 쓴다. */
     val palmWidthsPx: Map<HandSide, Float> = emptyMap(),
+    /** 다른 손 아래로 사라져 마지막 모습을 붙잡아 둔 손(설계 5.9). 없으면 null. */
+    val heldSide: HandSide? = null,
 )
 
 /** 부위 판정. 새 판정(CoverageEngine)과 예전 판정(LegacyJudge)이 같은 녹화본으로 비교되도록 같은 모양을 쓴다. */

@@ -8,6 +8,7 @@ import com.example.cleanchecknative.coverage.HandGeometry.distance
  * 최근에 본 트랙이 있으면 직전 손목 위치와의 거리로 짝지어, 손을 교차해도 좌우가 바뀌지 않게 한다.
  * 트랙을 trackReacquireMs보다 오래 놓쳤을 때만 MediaPipe 좌우 라벨을 쓴다.
  * 한쪽 트랙만 최근일 때 혼자 보인 손은, 그 트랙 가까이(trackMaxJumpPalmWidths)에 있을 때만 같은 손으로 본다.
+ * 두 트랙이 거리로 구분되지 않을 만큼 가까우면(trackAmbiguityPalmWidths) 혼자 보인 손은 라벨을 따른다.
  */
 class TrackAssigner(private val config: CoverageConfig) {
 
@@ -18,13 +19,20 @@ class TrackAssigner(private val config: CoverageConfig) {
     /**
      * 반환: 사용자 기준 손 → 입력 순번. 입력은 최대 2개만 쓴다.
      * wrists, palmWidths, labels는 같은 순서의 손마다 손목 픽셀 좌표, 손바닥 폭(픽셀), MediaPipe 좌우 라벨이다.
+     * hidden은 다른 손 아래에 가려져 있다고 아는 손이다(설계 5.9). 혼자 보인 손을 그 손으로 보지 않는다.
      */
-    fun assign(timestampMs: Long, wrists: List<Point2>, palmWidths: List<Float>, labels: List<String>): Map<HandSide, Int> {
+    fun assign(
+        timestampMs: Long,
+        wrists: List<Point2>,
+        palmWidths: List<Float>,
+        labels: List<String>,
+        hidden: HandSide? = null,
+    ): Map<HandSide, Int> {
         val count = minOf(wrists.size, palmWidths.size, labels.size, 2)
         val fresh = tracks.filterValues { timestampMs - it.lastSeenMs <= config.trackReacquireMs }
         val assigned: Map<HandSide, Int> = when (count) {
             0 -> emptyMap()
-            1 -> assignOne(wrists[0], palmWidths[0], labels[0], fresh)
+            1 -> assignOne(wrists[0], palmWidths[0], labels[0], if (hidden == null) fresh else fresh - hidden)
             else -> assignTwo(wrists, labels, fresh)
         }
         assigned.forEach { (side, index) ->
@@ -41,8 +49,12 @@ class TrackAssigner(private val config: CoverageConfig) {
 
     private fun assignOne(wrist: Point2, palmWidth: Float, label: String, fresh: Map<HandSide, Track>): Map<HandSide, Int> {
         if (fresh.size == 2) {
-            val nearest = fresh.minByOrNull { (_, track) -> distance(wrist, track.wrist) }!!.key
-            return mapOf(nearest to 0)
+            val (nearest, farther) = fresh.entries.sortedBy { (_, track) -> distance(wrist, track.wrist) }
+            val gap = distance(wrist, farther.value.wrist) - distance(wrist, nearest.value.wrist)
+            if (gap < config.trackAmbiguityPalmWidths * palmWidth) {
+                sideFromLabel(label)?.let { return mapOf(it to 0) }
+            }
+            return mapOf(nearest.key to 0)
         }
         if (fresh.size == 1) {
             // 다른 손은 trackReacquireMs 넘게 안 보였다. 가까우면 방금까지 보던 손이고,

@@ -97,4 +97,20 @@ class TrackAssignerTest {
         for (t in 33L..700L step 33) tracker.at(t, listOf(p(300f)), listOf("Right"))
         assertEquals(emptyMap<HandSide, Int>(), tracker.at(733, listOf(p(700f)), listOf("")))
     }
+
+    @Test
+    fun `붙잡아 둔 손의 트랙에는 혼자 보인 손을 붙이지 않는다`() {
+        val tracker = TrackAssigner(CoverageConfig())
+        tracker.at(0, listOf(p(500f), p(600f)), listOf("Left", "Right"))
+        // 왼손이 오른손 아래로 사라져 붙잡혀 있다. 혼자 보인 손은 왼손 자리에 더 가깝고 라벨도 Left지만 오른손이다.
+        assertEquals(mapOf(RIGHT to 0), tracker.assign(33, listOf(p(505f)), listOf(150f), listOf("Left"), hidden = LEFT))
+    }
+
+    @Test
+    fun `두 트랙이 거리로 구분되지 않으면 혼자 보인 손은 좌우 라벨을 따른다`() {
+        val tracker = TrackAssigner(CoverageConfig())
+        // 손바닥을 포개면 두 손목이 거의 같은 자리에 있다.
+        tracker.at(0, listOf(p(500f), p(520f)), listOf("Left", "Right"))
+        assertEquals(mapOf(RIGHT to 0), tracker.at(33, listOf(p(505f)), listOf("Right")))
+    }
 }

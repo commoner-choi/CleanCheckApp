@@ -40,8 +40,19 @@ data class CoverageConfig(
      * 더 멀면 오래 안 보이던 다른 손이 돌아온 것일 수 있으므로 MediaPipe 라벨로 정한다.
      */
     val trackMaxJumpPalmWidths: Float = 1.5f,
+    /**
+     * 두 트랙이 모두 최근일 때, 혼자 보인 손까지의 두 거리 차가 손바닥 폭의 이 배수보다 작으면 거리로 정하지 않고 MediaPipe 라벨을 따른다.
+     * 손바닥을 포개면 두 손목이 거의 같은 자리에 있어 거리만으로는 어느 손이 남았는지 알 수 없다.
+     */
+    val trackAmbiguityPalmWidths: Float = 0.5f,
     /** 손바닥/손등 방향은 반대 판정이 이만큼 연속돼야 바꾼다 */
     val orientationConfirmFrames: Int = 6,
     /** MediaPipe 좌우 라벨을 뒤집어 읽을지. 태블릿에서 확인해 정한다(설계 5.2) */
     val swapHandednessLabel: Boolean = false,
+    /** 사라지기 직전 프레임에 다른 손 영역 안에 있던 관절이 이만큼 이상이어야 그 손을 붙잡아 둔다(설계 5.9) */
+    val occlusionHoldMinContactPoints: Int = 5,
+    /** 보이는 손이 붙잡은 손과 이보다 오래 겹치지 않으면 붙잡기를 끝낸다 */
+    val occlusionReleaseMs: Long = 500,
+    /** 한 번 붙잡아 둘 수 있는 최대 시간. 손이 실제로 빠졌을 때 잘못 쌓일 수 있는 시간의 상한이다 */
+    val occlusionMaxHoldMs: Long = 5000,
 )

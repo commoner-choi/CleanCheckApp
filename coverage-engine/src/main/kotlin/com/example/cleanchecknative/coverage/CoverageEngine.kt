@@ -12,7 +12,7 @@ import kotlin.math.hypot
  * 새 부위 판정(버전 2, 설계 5.3·5.4).
  *
  * 한 부위는 아래를 모두 만족한 프레임의 시간만 쌓고, 쌓인 시간이 dwellToPaintMs를 넘으면 칠한다.
- * 1. 두 손이 이번 프레임에 실제로 보였다.
+ * 1. 두 손이 이번 프레임에 실제로 보였다. 다른 손 아래로 사라진 손만은 마지막 모습을 붙잡아 쓴다(설계 5.9).
  * 2. 그 관절이 상대 손 영역(손바닥 다각형 + 두께 있는 뼈대) 안에 있다.
  * 3. 두 손의 손바닥 폭 비율이 maxPalmWidthRatio 이하다(같은 거리).
  * 4. 그 관절이 상대 손에 대해 최근 motionWindowMs 동안 minRelativeMotion 이상 움직였다.
@@ -42,6 +42,9 @@ class CoverageEngine(private val config: CoverageConfig = CoverageConfig()) : Co
 
     private class Sample(val timestampMs: Long, val x: Float, val y: Float)
 
+    /** 다른 손 아래로 사라진 손의 마지막 모습(설계 5.9). */
+    private class Hold(val side: HandSide, val points: List<Point2>, val startMs: Long, var lastCoverMs: Long)
+
     private val trackAssigner = TrackAssigner(config)
     private val orientation = OrientationEstimator(config.orientationConfirmFrames)
     private val rubbed = mutableMapOf<Region, Long>()
@@ -50,6 +53,9 @@ class CoverageEngine(private val config: CoverageConfig = CoverageConfig()) : Co
     private val motionSamples = mutableMapOf<Pair<HandSide, Int>, ArrayDeque<Sample>>()
     private val stepMs = LongArray(WhoSteps.STEP_COUNT)
     private var performedSteps: Set<Int> = emptySet()
+    private var hold: Hold? = null
+    // 직전 프레임에 두 손이 모두 보였으면 그 손들. 붙잡기는 두 손이 함께 보이다가 한 손이 사라질 때만 시작한다.
+    private var previousBoth: Map<HandSide, List<Point2>>? = null
     private var lastTimestampMs: Long? = null
 
     fun rubbedMs(region: Region): Long = rubbed[region] ?: 0L
@@ -69,6 +75,7 @@ class CoverageEngine(private val config: CoverageConfig = CoverageConfig()) : Co
             usable.map { it.first[0] },
             usable.map { palmWidth(it.first) },
             usable.map { it.second },
+            hidden = hold?.side,
         )
         val hands: Map<HandSide, List<Point2>> = assigned.mapValues { (_, index) -> usable[index].first }
         hands.forEach { (side, points) -> orientation.update(side, points) }
@@ -76,8 +83,10 @@ class CoverageEngine(private val config: CoverageConfig = CoverageConfig()) : Co
 
         val step = validStep(observation.action, t, config)
 
-        val left = hands[HandSide.LEFT]
-        val right = hands[HandSide.RIGHT]
+        val judged = updateHold(t, hands)
+        previousBoth = if (hands.size == 2) hands else null
+        val left = judged[HandSide.LEFT]
+        val right = judged[HandSide.RIGHT]
         if (left != null && right != null) {
             accumulate(t, dt, left, right, step, facing)
             if (step != null) countStep(step, dt)
@@ -90,8 +99,47 @@ class CoverageEngine(private val config: CoverageConfig = CoverageConfig()) : Co
             wristsPx = hands.mapValues { (_, points) -> points[0] },
             performedSteps = performedSteps,
             palmWidthsPx = hands.mapValues { (_, points) -> palmWidth(points) },
+            heldSide = hold?.side,
         )
     }
+
+    /**
+     * 설계 5.9. 붙잡기를 시작하거나 끝내고, 이번 프레임 판정에 쓸 손(보인 손과 붙잡아 둔 손)을 돌려준다.
+     * 화면 표시와 무동작 판정에는 보인 손만 쓰도록, 스냅숏의 손목과 손바닥 폭은 hands에서 만든다.
+     */
+    private fun updateHold(t: Long, hands: Map<HandSide, List<Point2>>): Map<HandSide, List<Point2>> {
+        val current = hold
+        if (current != null) {
+            val cover = hands[current.side.other]
+            if (current.side in hands || cover == null || t - current.startMs > config.occlusionMaxHoldMs) {
+                hold = null
+                return hands
+            }
+            if (overlaps(cover, current.points)) current.lastCoverMs = t
+            if (t - current.lastCoverMs > config.occlusionReleaseMs) {
+                hold = null
+                return hands
+            }
+            return hands + (current.side to current.points)
+        }
+
+        val previous = previousBoth ?: return hands
+        if (hands.size != 1) return hands
+        val lost = hands.keys.first().other
+        val lostPoints = previous.getValue(lost)
+        if (contactPoints(lostPoints, previous.getValue(lost.other)).size < config.occlusionHoldMinContactPoints) return hands
+        hold = Hold(lost, lostPoints, t, t)
+        return hands + (lost to lostPoints)
+    }
+
+    /** own의 관절 중 other 손 영역(손바닥 다각형 + 두께 있는 뼈대) 안에 있는 관절 번호. */
+    private fun contactPoints(own: List<Point2>, other: List<Point2>): Set<Int> {
+        val radius = config.fingerRadiusRatio * palmWidth(other)
+        return own.indices.filter { contains(other, radius, own[it]) }.toSet()
+    }
+
+    private fun overlaps(a: List<Point2>, b: List<Point2>): Boolean =
+        contactPoints(a, b).isNotEmpty() || contactPoints(b, a).isNotEmpty()
 
     /** 두 손이 보이는 프레임에서 동작 분류가 가리킨 단계의 시간을 쌓는다. 안내 문구가 아직 안 한 단계를 고를 때 쓴다. */
     private fun countStep(step: Int, dt: Long) {
@@ -114,10 +162,7 @@ class CoverageEngine(private val config: CoverageConfig = CoverageConfig()) : Co
         val meanWidth = (widths.getValue(HandSide.LEFT) + widths.getValue(HandSide.RIGHT)) / 2f
 
         val contact = HandSide.values().associateWith { side ->
-            val own = points.getValue(side)
-            val other = points.getValue(side.other)
-            val radius = config.fingerRadiusRatio * widths.getValue(side.other)
-            own.indices.filter { contains(other, radius, own[it]) }.toSet()
+            contactPoints(points.getValue(side), points.getValue(side.other))
         }
 
         val moving = HandSide.values().associateWith { side ->

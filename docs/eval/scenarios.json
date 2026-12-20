@@ -8,6 +8,8 @@
   {"id": "S06", "title": "한 손을 다른 손 위로 약 10cm 띄워 문지르듯 10초", "mustPaint": [], "mustNotPaint": ["Left-palm:*", "Left-back:*", "Right-palm:*", "Right-back:*"]},
   {"id": "S07", "title": "손바닥끼리 0.3초쯤 한 번만 스치고, 손을 떼어 5초", "mustPaint": [], "mustNotPaint": ["Left-palm:*", "Left-back:*", "Right-palm:*", "Right-back:*"]},
   {"id": "S08", "title": "손을 벌려 2초 보인 뒤, 팔을 교차해 S04와 같은 동작 15초", "mustPaint": ["Right-back:0,5,9,13,17"], "mustNotPaint": ["Right-palm:*", "Left-back:*"]},
+  {"id": "S09", "title": "손바닥을 위아래로 포개 15초 문지르기 (위 손은 손바닥이 아래, 아래 손은 손바닥이 위)", "mustPaint": ["Left-palm:0,5,9,13,17", "Right-palm:0,5,9,13,17"], "mustNotPaint": ["Left-back:*", "Right-back:*"]},
+  {"id": "S10", "title": "손바닥을 위아래로 포개 1초 가만히, 아래 손을 아래로 빼 화면 밖으로 내리고 위 손만 그 자리에서 문지르듯 10초", "mustPaint": [], "mustNotPaint": ["Left-palm:*", "Left-back:*", "Right-palm:*", "Right-back:*"]},
   {"id": "F01", "title": "자유롭게 씻기 1 (녹화본을 보고 정답을 직접 채운다)", "mustPaint": [], "mustNotPaint": []},
   {"id": "F02", "title": "자유롭게 씻기 2 (녹화본을 보고 정답을 직접 채운다)", "mustPaint": [], "mustNotPaint": []},
   {"id": "F03", "title": "자유롭게 씻기 3 (녹화본을 보고 정답을 직접 채운다)", "mustPaint": [], "mustNotPaint": []}

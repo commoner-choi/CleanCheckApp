@@ -167,7 +167,9 @@ class CoverageEngineTest {
         val engine = CoverageEngine()
         val interlaced = { t: Long -> frame(t, a, b(t), action = ActionObservation(2, 0.9f, t)) }
         assertEquals(emptySet<Int>(), run(engine, 0, 800, interlaced).performedSteps)
-        assertEquals(emptySet<Int>(), run(engine, 825, 2000) { t -> frame(t, a, action = ActionObservation(2, 0.9f, t)) }.performedSteps)
+        // 두 손이 다 사라졌다가 한 손만 돌아오면(붙잡기 없음, 설계 5.9) 세지 않는다.
+        assertEquals(emptySet<Int>(), engine.onFrame(frame(825)).performedSteps)
+        assertEquals(emptySet<Int>(), run(engine, 858, 2000) { t -> frame(t, a, action = ActionObservation(2, 0.9f, t)) }.performedSteps)
         assertEquals(setOf(2), run(engine, 2025, 2400, interlaced).performedSteps)
     }
 }
