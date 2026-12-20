@@ -113,4 +113,29 @@ class TrackAssignerTest {
         tracker.at(0, listOf(p(500f), p(520f)), listOf("Left", "Right"))
         assertEquals(mapOf(RIGHT to 0), tracker.at(33, listOf(p(505f)), listOf("Right")))
     }
+
+    @Test
+    fun `포갠 두 손이 함께 다시 보일 때 거리로 구분되지 않으면 좌우 라벨을 따른다`() {
+        val tracker = TrackAssigner(CoverageConfig())
+        tracker.at(0, listOf(p(500f), p(520f)), listOf("Left", "Right"))
+        // 거리 합으로는 그대로(10px)가 바꿔 짝짓기(30px)보다 짧지만, 차이가 손바닥 폭의 0.5배보다 작다.
+        assertEquals(mapOf(RIGHT to 0, LEFT to 1), tracker.at(33, listOf(p(505f), p(515f)), listOf("Right", "Left")))
+    }
+
+    @Test
+    fun `가려졌던 손이 오래 뒤 나타날 때 두 손이 붙어 있으면 좌우 라벨을 따른다`() {
+        val tracker = TrackAssigner(CoverageConfig())
+        tracker.at(0, listOf(p(500f), p(520f)), listOf("Left", "Right"))
+        // 왼손이 오른손 아래로 사라져 1초 동안 오른손만 보였다.
+        for (t in 33L..1000L step 33) tracker.assign(t, listOf(p(500f)), listOf(150f), listOf("Right"), hidden = LEFT)
+        // 다시 나온 왼손이 오른손 트랙에 더 가깝지만, 두 손 거리 차가 작아 라벨로 정한다.
+        assertEquals(mapOf(LEFT to 0, RIGHT to 1), tracker.at(1033, listOf(p(502f), p(510f)), listOf("Left", "Right")))
+    }
+
+    @Test
+    fun `두 손이 떨어져 있으면 라벨이 틀려도 거리로 좌우를 유지한다`() {
+        val tracker = TrackAssigner(CoverageConfig())
+        tracker.at(0, listOf(p(300f), p(700f)), listOf("Right", "Left"))
+        assertEquals(mapOf(RIGHT to 0, LEFT to 1), tracker.at(33, listOf(p(310f), p(690f)), listOf("Left", "Right")))
+    }
 }
