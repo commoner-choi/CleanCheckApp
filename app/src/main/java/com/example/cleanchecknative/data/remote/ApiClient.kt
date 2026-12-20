@@ -1,3 +1,4 @@
+// 2026-12-20 commoner-choi 수정: 서버 주소가 정의된 위치 주석을 바로잡음
 package com.example.cleanchecknative.data.remote
 
 import com.example.cleanchecknative.BuildConfig
@@ -31,7 +32,7 @@ object ApiClient {
 
     // Retrofit 객체 생성
     private val retrofit = Retrofit.Builder()
-        .baseUrl(BuildConfig.SERVER_URL) // local.properties에 정의된 서버 주소 사용
+        .baseUrl(BuildConfig.SERVER_URL) // app/build.gradle.kts의 buildConfigField에 정의된 서버 주소 사용
         .client(okHttpClient)
         .addConverterFactory(GsonConverterFactory.create())
         .build()
