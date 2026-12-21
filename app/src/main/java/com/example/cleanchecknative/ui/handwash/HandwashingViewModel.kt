@@ -1,4 +1,4 @@
-// 2026-12-18 commoner-choi 수정: 손 인식을 VIDEO 모드로 바꾸고 부위 판정을 coverage-engine으로 옮김, 평가용 빌드의 관찰 기록 추가, 안내 문구와 무동작 판정을 WashGuide·MovementDetector로 분리; 2026-12-20 손 인식·동작 분류 예외로 앱이 꺼지지 않게 함; 2026-12-20 두 손이 보여야 시작하고 손이 없거나 멈추면 알린 뒤 끝냄, 자세 안내, 저장이 끝난 뒤 화면 닫기, 동작 분류를 전용 스레드로 옮겨 손 인식 프레임을 줄이지 않게 함, 안내 중인 단계 번호를 화면에 알림 (Apache License 2.0 4(b) 변경 고지)
+// 2026-12-18 commoner-choi 수정: 손 인식을 VIDEO 모드로 바꾸고 부위 판정을 coverage-engine으로 옮김, 평가용 빌드의 관찰 기록 추가, 안내 문구와 무동작 판정을 WashGuide·MovementDetector로 분리; 2026-12-20 손 인식·동작 분류 예외로 앱이 꺼지지 않게 함; 2026-12-20 두 손이 보여야 시작하고 손이 없거나 멈추면 알린 뒤 끝냄, 자세 안내, 저장이 끝난 뒤 화면 닫기, 동작 분류를 전용 스레드로 옮겨 손 인식 프레임을 줄이지 않게 함, 안내 중인 단계 번호를 화면에 알림; 2026-12-21 프레임 게이트보다 먼저 모델 참조 초기화 (Apache License 2.0 4(b) 변경 고지)
 package com.example.cleanchecknative.ui.handwash
 
 import android.app.Application
@@ -27,7 +27,6 @@ import com.example.cleanchecknative.ui.common.BitmapUtils
 import com.example.cleanchecknative.yolo.BoundingBox
 import com.example.cleanchecknative.yolo.Detector
 import com.google.mediapipe.tasks.components.containers.NormalizedLandmark
-import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
 import com.google.mediapipe.framework.image.BitmapImageBuilder
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -70,8 +69,8 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
     val analysisFinished = _analysisFinished.asStateFlow()
 
     // --- Models and Processors ---
-    private var handLandmarker: HandLandmarker
-    private var detector: Detector
+    private val handLandmarker = ModelLoader.getHandLandmarker()
+    private val detector = ModelLoader.getDetector()
 
     /** 손 프레임 하나: 엔진에 넣을 관찰과, 화면에 넘길 MediaPipe 좌표 */
     private class HandFrame(val observation: FrameObservation, val landmarks: List<List<NormalizedLandmark>>)
@@ -166,8 +165,6 @@ class HandwashingViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     init {
-        handLandmarker = ModelLoader.getHandLandmarker()
-        detector = ModelLoader.getDetector()
         detector.setDetectorListener(this)
         resetWashStatus()
     }

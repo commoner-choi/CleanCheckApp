@@ -45,7 +45,7 @@ object ScenarioFile {
 
     fun parse(json: String): List<Scenario> {
         val raw: List<ScenarioJson> = try {
-            Gson().fromJson(json, object : TypeToken<List<ScenarioJson>>() {}.type)
+            Gson().fromJson(json, object : TypeToken<List<ScenarioJson>>() {})
         } catch (e: JsonParseException) {
             throw IllegalArgumentException("대본 파일을 해석할 수 없음: ${e.message}", e)
         } ?: throw IllegalArgumentException("대본 파일이 비어 있음")

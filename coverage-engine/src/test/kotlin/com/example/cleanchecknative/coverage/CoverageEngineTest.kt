@@ -79,9 +79,9 @@ class CoverageEngineTest {
         }
         var last: CoverageSnapshot? = null
         for (t in 0L..8000L step 2000) last = engine.onFrame(gapFrame(t))
-        assertEquals(emptySet<Region>(), last!!.cleansed)
+        assertEquals(emptySet<Region>(), requireNotNull(last).cleansed)
         for (t in 10_000L..12_000L step 2000) last = engine.onFrame(gapFrame(t))
-        assertEquals(palms, last.cleansed)
+        assertEquals(palms, requireNotNull(last).cleansed)
     }
 
     @Test
